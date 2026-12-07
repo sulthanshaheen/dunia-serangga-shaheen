@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#9bd6eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Dunia Serangga — Shaheen Explorer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body class="phase-loading">
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Subtle storybook paper grain overlay -->
+  <div class="paper-grain" aria-hidden="true"></div>
+
+  <!-- Dynamic Anywhere-on-Screen Touch Joystick (Messenger-style!) -->
+  <div id="dynamic-joystick" class="dynamic-joystick hidden" aria-hidden="true">
+    <div class="dyn-ring"></div>
+    <div id="dyn-knob" class="dyn-knob"></div>
+  </div>
+
+  <!-- Messenger-style Minimal Storybook Loading Screen -->
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-inner">
+      <div class="loading-emblem" aria-hidden="true">
+        <div class="loading-orbit"></div>
+        <div class="loading-planet-icon">
+          <svg viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="24" fill="#8ad17c" stroke="#2c2235" stroke-width="3"/>
+            <path d="M22 36 Q32 28 42 35 T60 32" fill="none" stroke="#56cdd4" stroke-width="4.5" stroke-linecap="round"/>
+            <polygon points="34,20 40,10 46,20" fill="#387d5c" stroke="#2c2235" stroke-width="2.2" stroke-linejoin="round"/>
+            <rect x="47" y="18" width="9" height="8" rx="1.5" fill="#fff3de" stroke="#2c2235" stroke-width="2"/>
+            <polygon points="45,19 51.5,12 58,19" fill="#d96b52" stroke="#2c2235" stroke-width="2" stroke-linejoin="round"/>
+            <circle cx="29" cy="46" r="4" fill="#e64942" stroke="#2c2235" stroke-width="1.8"/>
+          </svg>
+        </div>
+        <div class="loading-butterfly">
+          <svg viewBox="0 0 32 32">
+            <path d="M16 15 C11 7, 3 8, 5 16 C6 20, 12 20, 15 18 C10 21, 8 26, 12 27 C15 27, 16 22, 16 19 Z" fill="#4ea8de" stroke="#2c2235" stroke-width="2"/>
+            <path d="M16 15 C21 7, 29 8, 27 16 C26 20, 20 20, 17 18 C22 21, 24 26, 20 27 C17 27, 16 22, 16 19 Z" fill="#74d3ff" stroke="#2c2235" stroke-width="2"/>
+            <rect x="14.7" y="11" width="2.6" height="12" rx="1.3" fill="#2c2235"/>
+          </svg>
+        </div>
+      </div>
+      <div class="loading-kicker">SHAHEEN EXPLORER</div>
+      <h1 class="loading-title">Dunia Serangga</h1>
+      <div class="loading-bar-wrap">
+        <div class="loading-bar-track">
+          <div id="loading-bar-fill" class="loading-bar-fill"></div>
+        </div>
+        <div class="loading-meta">
+          <span id="loading-status">Menyiapkan planet mini...</span>
+          <strong id="loading-pct">0%</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Messenger-style Clean Floating Title Overlay -->
+  <div id="title-overlay" class="title-overlay hidden">
+    <div class="title-header">
+      <div class="title-kicker">
+        <svg class="inline-ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 C4 8, 10 4, 16 4 C16 10, 12 16, 5 16 Z" fill="#6ab56e" stroke="#2c2235" stroke-width="1.8"/><path d="M4 16 L11 9" stroke="#2c2235" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>SHAHEEN EXPLORER</span>
+      </div>
+      <h1 class="title-logo">Dunia Serangga</h1>
+      <p class="title-tagline">Jelajahi desa, jalan tikus, taman, sungai, bukit &amp; hutan untuk menemukan 8 spesies serangga</p>
+    </div>
+
+    <div class="title-footer">
+      <button id="btn-start" class="btn-play">
+        <span>Mulai Menjelajah</span>
+        <span class="btn-play-arrow" aria-hidden="true">
+          <svg viewBox="0 0 16 16"><polygon points="4,2.5 13.5,8 4,13.5" fill="currentColor"/></svg>
+        </span>
+      </button>
+      <div class="title-mini-hints desktop-only">
+        <span><kbd>WASD</kbd> Jalan</span>
+        <span><kbd>Spasi</kbd> Jaring</span>
+        <span><kbd>Shift</kbd> Mengendap</span>
+        <span><kbd>B</kbd> Buku Serangga</span>
+      </div>
+      <div class="title-mini-hints mobile-only">
+        <span>Sentuh &amp; geser di mana saja untuk berjalan · Ketuk Jaring untuk menangkap</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top HUD -->
+  <header class="hud-top game-hud">
+    <div class="hud-left">
+      <div class="pill zone-pill">
+        <span class="pill-dot"></span>
+        <span id="zone-name">Alun-Alun Desa Rimba</span>
+      </div>
+      <div id="compass-chip" class="pill compass-pill hidden">
+        <svg class="ui-svg" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="8" fill="#fffdf5" stroke="#2c2235" stroke-width="1.8"/>
+          <polygon points="10,4 12.6,10 10,16 7.4,10" fill="#df6b52" stroke="#2c2235" stroke-width="1.2"/>
+          <circle cx="10" cy="10" r="1.4" fill="#2c2235"/>
+        </svg>
+        <span id="compass-text">Mencari serangga...</span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="btn-guide" class="pill mission-pill" title="Buka Buku Serangga (B / Tab)">
+        <span class="mission-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32">
+            <path d="M16 14 C10 6, 2 7, 4 15 C5 20, 12 19, 15 17 C10 20, 8 26, 12 27 C15 27, 16 22, 16 18 Z" fill="#4ea8de" stroke="#2c2235" stroke-width="2"/>
+            <path d="M16 14 C22 6, 30 7, 28 15 C27 20, 20 19, 17 17 C22 20, 24 26, 20 27 C17 27, 16 22, 16 18 Z" fill="#74d3ff" stroke="#2c2235" stroke-width="2"/>
+            <rect x="14.7" y="10" width="2.6" height="13" rx="1.3" fill="#2c2235"/>
+          </svg>
+        </span>
+        <div class="mission-meta">
+          <div class="mission-row">
+            <span class="mission-label">Buku Serangga</span>
+            <strong id="progress-text">0 / 8</strong>
+          </div>
+          <div class="progress-bar"><div id="progress-fill"></div></div>
+          <span id="total-caught" class="mission-sub">0 tertangkap</span>
+        </div>
+      </button>
+      <button id="btn-config" class="icon-btn" title="Pengaturan & Gaya Karakter (M)" aria-label="Pengaturan & Gaya Karakter">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="9" cy="7" r="2.3" fill="#fff9ec" stroke="currentColor" stroke-width="2.1"/>
+          <line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="16" cy="12" r="2.3" fill="#fff9ec" stroke="currentColor" stroke-width="2.1"/>
+          <line x1="4" y1="17" x2="20" y2="17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="11" cy="17" r="2.3" fill="#fff9ec" stroke="currentColor" stroke-width="2.1"/>
+        </svg>
+      </button>
+      <button id="btn-mute" class="icon-btn" title="Bisukan Suara" aria-label="Suara">
+        <svg id="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+          <polygon points="4,9 8.5,9 13.5,5 13.5,19 8.5,15 4,15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+          <path d="M16.5 9 C18 10.5, 18 13.5, 16.5 15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+          <path d="M19 6.5 C21.5 9.5, 21.5 14.5, 19 17.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+        </svg>
+        <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" aria-hidden="true">
+          <polygon points="4,9 8.5,9 13.5,5 13.5,19 8.5,15 4,15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+          <line x1="16.5" y1="9" x2="21.5" y2="15" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+          <line x1="21.5" y1="9" x2="16.5" y2="15" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Desktop Sneak Badge & Compact Controls Legend -->
+  <div class="hud-bottom-left game-hud">
+    <div id="sneak-badge" class="pill sneak-pill">
+      <svg class="ui-svg" viewBox="0 0 20 20" aria-hidden="true">
+        <ellipse cx="7" cy="11" rx="3" ry="4.5" transform="rotate(-14 7 11)" fill="none" stroke="#2c2235" stroke-width="1.8"/>
+        <ellipse cx="13.5" cy="8.5" rx="2.7" ry="4.2" transform="rotate(10 13.5 8.5)" fill="none" stroke="#2c2235" stroke-width="1.8"/>
+      </svg>
+      <span>Mengendap</span>
+    </div>
+    <div class="controls-legend desktop-only">
+      <span><kbd>WASD</kbd> Jalan</span>
+      <span><kbd>Spasi</kbd> / <kbd>Klik</kbd> Jaring</span>
+      <span><kbd>Shift</kbd> Endap</span>
+      <span><kbd>B</kbd> Buku</span>
+      <span><kbd>M</kbd> Konfig</span>
+    </div>
+  </div>
+
+  <!-- Catch / Startled Toast -->
+  <div id="catch-toast" class="catch-toast hidden">
+    <div id="toast-icon" class="toast-icon"></div>
+    <div class="toast-body">
+      <span id="toast-tag" class="toast-tag">Tertangkap</span>
+      <div id="toast-title" class="toast-title">Kupu-Kupu Sayap Biru</div>
+      <div id="toast-sub" class="toast-sub">Morpho caeruleus · Biasa</div>
+    </div>
+  </div>
+
+  <!-- Automatic Non-Blocking Villager Speech Bubble (appears automatically on approach!) -->
+  <div id="dialogue-box" class="dialogue-box hidden" aria-live="polite">
+    <div class="dialogue-top">
+      <span id="dialogue-dot" class="dialogue-dot"></span>
+      <strong id="dialogue-speaker" class="dialogue-speaker">Pak Bimo</strong>
+      <span id="dialogue-role" class="dialogue-role">Penjaga Museum Serangga</span>
+    </div>
+    <p id="dialogue-text"></p>
+  </div>
+
+  <!-- Minimal Mobile Action Buttons (Touch anywhere else to steer like Messenger!) -->
+  <div class="touch-actions-wrap game-hud">
+    <button id="btn-touch-sneak" class="touch-btn sneak" aria-label="Mode Mengendap">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <ellipse cx="8.5" cy="13.5" rx="3.2" ry="5" transform="rotate(-12 8.5 13.5)" fill="none" stroke="currentColor" stroke-width="2.1"/>
+        <ellipse cx="15.8" cy="10.2" rx="3" ry="4.6" transform="rotate(10 15.8 10.2)" fill="none" stroke="currentColor" stroke-width="2.1"/>
+      </svg>
+      <span>Endap</span>
+    </button>
+    <button id="btn-touch-catch" class="touch-btn catch" aria-label="Ayunkan Jaring">
+      <svg viewBox="0 0 28 28" aria-hidden="true">
+        <circle cx="17.5" cy="10.5" r="6.8" fill="#fffdf5" stroke="currentColor" stroke-width="2.3"/>
+        <path d="M13 15 L5.5 22.5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M13.5 8.5 L21.5 12.5 M15.5 5 L20 15.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
+      </svg>
+      <span>Jaring</span>
+    </button>
+  </div>
+
+  <!-- Unified Config Drawer / Sheet (Audio Mixer + Camera + Live 3D Outfit Customizer!) -->
+  <div id="config-modal" class="config-overlay hidden" role="dialog" aria-label="Pengaturan & Gaya Karakter">
+    <div class="config-panel">
+      <div class="config-topbar">
+        <div>
+          <h2>Pengaturan &amp; Gaya</h2>
+          <p>Ubah suara &amp; tampilan Shaheen secara langsung</p>
+        </div>
+        <button id="btn-config-close" class="icon-btn" title="Tutup" aria-label="Tutup">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <line x1="5" y1="5" x2="15" y2="15" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="15" y1="5" x2="5" y2="15" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="config-tabs" role="tablist">
+        <button id="tab-btn-outfit" class="config-tab active" data-tab="outfit" role="tab" aria-selected="true">Pakaian &amp; Aksesoris</button>
+        <button id="tab-btn-audio" class="config-tab" data-tab="audio" role="tab" aria-selected="false">Suara &amp; Kamera</button>
+      </div>
+
+      <!-- TAB 1: OUTFIT & ACCESSORIES (Live 3D Preview!) -->
+      <div id="tab-panel-outfit" class="config-body">
+        <div class="cfg-section">
+          <div class="cfg-label">Tema Pakaian</div>
+          <div id="cfg-outfit-list" class="swatch-grid"></div>
+        </div>
+
+        <div class="cfg-section">
+          <div class="cfg-label">Model Topi</div>
+          <div id="cfg-hat-list" class="chip-grid"></div>
+        </div>
+
+        <div class="cfg-section">
+          <div class="cfg-label">Gaya Jaring Serangga</div>
+          <div id="cfg-net-list" class="chip-grid"></div>
+        </div>
+
+        <div class="cfg-section">
+          <div class="cfg-label">Aksesoris Karakter</div>
+          <div class="toggle-list">
+            <label class="toggle-row">
+              <span>Kacamata Bulat</span>
+              <input id="cfg-acc-glasses" type="checkbox" />
+              <span class="switch-ui"></span>
+            </label>
+            <label class="toggle-row">
+              <span>Syal Leher</span>
+              <input id="cfg-acc-scarf" type="checkbox" checked />
+              <span class="switch-ui"></span>
+            </label>
+            <label class="toggle-row">
+              <span>Ransel &amp; Toples Spesimen</span>
+              <input id="cfg-acc-backpack" type="checkbox" checked />
+              <span class="switch-ui"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: AUDIO MIXER & CAMERA -->
+      <div id="tab-panel-audio" class="config-body hidden">
+        <div class="cfg-section">
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>Musik Tenang</span>
+              <strong id="val-vol-music">72%</strong>
+            </div>
+            <input id="cfg-vol-music" class="cfg-slider" type="range" min="0" max="100" value="72" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>Suara Alam &amp; Air Sungai</span>
+              <strong id="val-vol-ambience">78%</strong>
+            </div>
+            <input id="cfg-vol-ambience" class="cfg-slider" type="range" min="0" max="100" value="78" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>Efek Suara (SFX)</span>
+              <strong id="val-vol-sfx">82%</strong>
+            </div>
+            <input id="cfg-vol-sfx" class="cfg-slider" type="range" min="0" max="100" value="82" />
+          </div>
+        </div>
+
+        <div class="cfg-section">
+          <div class="cfg-label">Kontrol &amp; Kamera</div>
+          <div class="toggle-list">
+            <label class="toggle-row">
+              <span>Kamera Auto-Follow</span>
+              <input id="cfg-auto-follow" type="checkbox" checked />
+              <span class="switch-ui"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Buku Serangga (Botanical Field Journal Modal) -->
+  <div id="guide-modal" class="modal-backdrop hidden">
+    <div class="guide-book">
+      <div class="guide-topbar">
+        <div>
+          <h2>Buku Serangga · Shaheen Explorer</h2>
+          <p id="guide-count">0 / 8 Spesies Ditemukan</p>
+        </div>
+        <div class="guide-actions">
+          <button id="btn-reset-save" class="btn-reset" title="Mulai ulang koleksi dari 0">Reset</button>
+          <button id="btn-guide-close" class="icon-btn" title="Tutup" aria-label="Tutup">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <line x1="5" y1="5" x2="15" y2="15" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+              <line x1="15" y1="5" x2="5" y2="15" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="guide-grid" class="guide-grid"></div>
+    </div>
+  </div>
+
+  <!-- Mission Complete Modal -->
+  <div id="victory-modal" class="modal-backdrop hidden">
+    <div class="victory-card">
+      <div class="victory-badge" aria-hidden="true">
+        <svg viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="28" fill="#fff0bd" stroke="#2c2235" stroke-width="3"/>
+          <path d="M32 29 C23 16, 10 18, 13 30 C15 37, 24 36, 30 33 C23 38, 20 47, 26 48 C30 48, 32 41, 32 36 Z" fill="#ffd25a" stroke="#2c2235" stroke-width="2.4"/>
+          <path d="M32 29 C41 16, 54 18, 51 30 C49 37, 40 36, 34 33 C41 38, 44 47, 38 48 C34 48, 32 41, 32 36 Z" fill="#7ef2d4" stroke="#2c2235" stroke-width="2.4"/>
+          <rect x="30" y="21" width="4" height="19" rx="2" fill="#2c2235"/>
+        </svg>
+      </div>
+      <h2>Buku Serangga Lengkap!</h2>
+      <p>
+        Selamat, <strong>Shaheen</strong>! Kamu berhasil mencatat seluruh <strong>8 jenis serangga</strong>
+        di Dunia Serangga — dari Desa Rimba, Taman Kenanga, Sungai Kecil, Bukit Pandang, hingga Hutan Rindang dan Puncak Kincir.
+      </p>
+      <button id="btn-victory-continue" class="btn-primary">Lanjutkan Menjelajah</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js?v=10"></script>
+</body>
+</html>
