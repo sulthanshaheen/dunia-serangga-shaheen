@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import { createPlanet, getBiomeInfo, PLANET_RADIUS } from './planet.js?v=3';
-import { populateWorldProps } from './props.js?v=3';
-import { createNPCSystem } from './npcs.js?v=3';
-import { createExplorerCharacter } from './character.js?v=8';
-import { createInsectSystem, INSECT_SPECIES } from './insects.js?v=3';
-import { createAudioSystem } from './audio.js?v=10';
-import { createUI } from './ui.js?v=8';
-import { clamp, sphericalAngle } from './utils.js?v=3';
+import { createPlanet, getBiomeInfo, PLANET_RADIUS } from './planet.js?v=20';
+import { populateWorldProps } from './props.js?v=20';
+import { createNPCSystem } from './npcs.js?v=20';
+import { createExplorerCharacter } from './character.js?v=20';
+import { createInsectSystem, INSECT_SPECIES } from './insects.js?v=20';
+import { createAudioSystem } from './audio.js?v=20';
+import { createUI } from './ui.js?v=20';
+import { clamp, sphericalAngle, CUTAWAY } from './utils.js?v=20';
+import { getAreaWeight } from './denseAreas.js?v=20';
+import { createHiddenStars } from './hiddenStars.js?v=20';
+import { renderSpeciesPortraits } from './insectModels.js?v=20';
 
 const STORAGE_KEY = 'serangga_kumbara_save_v1';
 const CONFIG_STORAGE_KEY = 'serangga_config_v1';
@@ -58,12 +61,19 @@ let isMobile = detectMobile();
 // --- RENDERER & SCENE (Three.js r187 patterns, mobile-optimized DPR & shadows) ---
 const canvas = document.querySelector('#game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.25 : 1.5));
-renderer.setSize(window.innerWidth, window.innerHeight);
+// Start at (near) native sharpness; the main loop steps down only if the device can't keep up
+let pixelRatioCap = 2;
+function applyRenderSize() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+applyRenderSize();
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.04;
+renderer.shadowMap.autoUpdate = false;
+// Neutral keeps whites white and hues saturated (ACES greyed out the pastel palette)
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bd6eb);
@@ -71,36 +81,45 @@ scene.background = new THREE.Color(0x9bd6eb);
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.25, 360);
 
 // --- STORYBOOK LIGHTING RIG ---
-const hemiLight = new THREE.HemisphereLight(0xe0f5ff, 0x627c5c, 1.35);
+const hemiLight = new THREE.HemisphereLight(0xf3efff, 0xd0c0a8, 2.35);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff1d0, 2.45);
+const sunLight = new THREE.DirectionalLight(0xfff0d2, 1.6);
 sunLight.castShadow = true;
-const shadowRes = isMobile ? 1024 : 2048;
+const shadowRes = 2048;
 sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-sunLight.shadow.bias = -0.0005;
-sunLight.shadow.normalBias = 0.045;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.03;
 const sCam = sunLight.shadow.camera;
 sCam.near = 2;
-sCam.far = 90;
-sCam.left = -22;
-sCam.right = 22;
-sCam.top = 22;
-sCam.bottom = -22;
+sCam.far = 130;
+// Tight box around the player for crisp shadows; wide box while the whole planet is on show
+let shadowExtent = 0;
+function setShadowExtent(extent) {
+  if (extent === shadowExtent) return;
+  shadowExtent = extent;
+  sCam.left = sCam.bottom = -extent;
+  sCam.right = sCam.top = extent;
+  sCam.updateProjectionMatrix();
+}
 scene.add(sunLight);
 scene.add(sunLight.target);
 
 // Cool airy rim fill so shaded side of the pocket planet stays cozy & pastel
-const rimFill = new THREE.DirectionalLight(0xb3deff, 0.65);
+const rimFill = new THREE.DirectionalLight(0xb3deff, 0.35);
 rimFill.position.set(-28, -18, -24);
 scene.add(rimFill);
 
 // --- BUILD WORLD, PROPS, NPCS, EXPLORER CHARACTER & INSECTS ---
-const planet = createPlanet(scene);
-const props = populateWorldProps(planet);
+const planet = createPlanet(scene, { detail: isMobile ? 60 : 80 });
+const props = populateWorldProps(planet, { grassDensity: isMobile ? 0.5 : 1 });
 const npcSystem = createNPCSystem(planet, props);
 const character = createExplorerCharacter(scene);
-const insectSystem = createInsectSystem(scene, props);
+const insectSystem = createInsectSystem(scene, planet.obstacles);
+const hiddenStars = createHiddenStars(scene, (area, count, total) => {
+  audio.playCatch(count === total);
+  ui.showStarToast(`Bintang ${count} / ${total}`, count === total ? 'Semua bintang ditemukan!' : 'Bintang tersembunyi', area.name);
+});
 const audio = createAudioSystem();
 
 // Subtle floating 3D guide chevron near Raka pointing toward nearest undiscovered (or pinned) insect!
@@ -175,6 +194,11 @@ function runLoadingSequence() {
   }
   setTimeout(() => {
     gameState.phase = 'title';
+    try {
+      ui.setPortraits(renderSpeciesPortraits(INSECT_SPECIES.map((sp) => sp.id)));
+    } catch {
+      // No second WebGL context available: Buku Serangga keeps its drawn icons
+    }
     document.body.className = 'phase-title';
     if (loadingEl) loadingEl.classList.add('fade-out');
     if (titleOverlayEl) titleOverlayEl.classList.remove('hidden');
@@ -254,6 +278,7 @@ const ui = createUI({
     gameState.victoryShown = false;
     ui.updateProgress(gameState.collection);
     character.setCaughtCount(0);
+    hiddenStars.reset();
   },
 });
 
@@ -395,13 +420,16 @@ const camState = {
   yawVelocity: 0,
   autoFollow: userConfig.autoFollow,
   manualCooldown: 0,
+  dense: 0,
   initialized: false,
 };
 
 const _camRight = new THREE.Vector3();
 const _targetCamPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
-const _sunOffset = new THREE.Vector3(0.58, 0.72, 0.44).normalize();
+const _worldSun = new THREE.Vector3(0.58, 0.72, 0.44).normalize();
+const _sunDir = new THREE.Vector3();
+const _skyUp = new THREE.Vector3(0, 1, 0);
 const _arrowTargetDir = new THREE.Vector3();
 const _arrowMat = new THREE.Matrix4();
 const _arrowRight = new THREE.Vector3();
@@ -455,8 +483,10 @@ function updateCamera(dt) {
   // Compute ideal trailing camera target behind Shaheen
   const sneakZoom = character.state.sneaking ? 0.86 : 1.0;
   const portraitScale = isPortrait ? 1.14 : 1.0;
-  const backDist = 11.2 * sneakZoom * portraitScale;
-  const upDist = 7.3 * sneakZoom * portraitScale;
+  // Among tightly packed houses and trees the camera climbs so the way ahead stays readable
+  camState.dense += (getAreaWeight(pDir, 2) - camState.dense) * (1 - Math.exp(-2.4 * dt));
+  const backDist = THREE.MathUtils.lerp(11.2, 8.0, camState.dense) * sneakZoom * portraitScale;
+  const upDist = THREE.MathUtils.lerp(7.3, 10.2, camState.dense) * sneakZoom * portraitScale;
 
   _targetCamPos.copy(pPos)
     .addScaledVector(camState.forward, -backDist)
@@ -623,6 +653,52 @@ function updateCamera(dt) {
   camera.lookAt(camState.currentLook);
 }
 
+// The sun stays high in the player's own sky wherever they stand, so the far side of the
+// planet is as bright and readable as the village (it used to be lit from underground).
+function updateSunAndSky() {
+  const up = character.state.dir;
+  const showcase = gameState.phase === 'loading' || gameState.phase === 'title' || gameState.phase === 'zooming';
+  if (showcase) {
+    _sunDir.copy(_worldSun).lerp(_skyUp.copy(camera.position).normalize(), 0.35).normalize();
+    setShadowExtent(35);
+    sunLight.target.position.set(0, 0, 0);
+    sunLight.position.copy(_sunDir).multiplyScalar(70);
+    _skyUp.copy(camera.up).normalize();
+    hemiLight.position.copy(camera.position).normalize();
+  } else {
+    _sunDir.copy(_worldSun).addScaledVector(up, -_worldSun.dot(up)).multiplyScalar(0.9).addScaledVector(up, 0.85).normalize();
+    setShadowExtent(20);
+    sunLight.target.position.copy(character.state.worldPos);
+    sunLight.position.copy(character.state.worldPos).addScaledVector(_sunDir, 45);
+    _skyUp.copy(up);
+    hemiLight.position.copy(up);
+  }
+  sunLight.target.updateMatrixWorld();
+  planet.setSkyOrientation(_skyUp, _sunDir);
+}
+
+// Open a window through roofs, hedges and tree crowns that stand between camera and player
+const _focus = new THREE.Vector3();
+const _bufferSize = new THREE.Vector2();
+function updateCutaway() {
+  if (gameState.phase !== 'playing') {
+    CUTAWAY.value.z = 0;
+    return;
+  }
+  camera.updateMatrixWorld();
+  _focus.copy(character.state.worldPos).addScaledVector(character.state.dir, 0.9);
+  const depth = -_focus.clone().applyMatrix4(camera.matrixWorldInverse).z;
+  _focus.project(camera);
+  renderer.getDrawingBufferSize(_bufferSize);
+  CUTAWAY.value.set(
+    (_focus.x * 0.5 + 0.5) * _bufferSize.x,
+    (_focus.y * 0.5 + 0.5) * _bufferSize.y,
+    // The wardrobe needs an unobstructed view; walking only needs a window
+    wardrobePreview ? 1e6 : ((2.3 / depth) * camera.projectionMatrix.elements[5] * _bufferSize.y) / 2,
+    depth
+  );
+}
+
 function toggleAutoFollow() {
   camState.autoFollow = !camState.autoFollow;
   userConfig.autoFollow = camState.autoFollow;
@@ -638,8 +714,7 @@ window.addEventListener('resize', () => {
   isMobile = detectMobile();
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.25 : 1.5));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyRenderSize();
 });
 
 // --- MAIN LOOP (THREE.Timer, r187) ---
@@ -647,6 +722,25 @@ const timer = new THREE.Timer();
 timer.connect(document);
 
 let compassTick = 0;
+let frameCount = 0;
+
+// Adaptive sharpness: average ~2s of real frame times and drop resolution one step when slow
+let perfFrames = 0;
+let perfTime = 0;
+function tunePixelRatio(delta) {
+  if (gameState.phase !== 'playing' || document.hidden || delta <= 0 || delta > 0.25) return;
+  perfFrames++;
+  perfTime += delta;
+  if (perfTime < 2) return;
+  const fps = perfFrames / perfTime;
+  perfFrames = 0;
+  perfTime = 0;
+  const current = Math.min(window.devicePixelRatio, pixelRatioCap);
+  if (fps < 42 && current > 1) {
+    pixelRatioCap = Math.max(1, current - 0.25);
+    applyRenderSize();
+  }
+}
 
 renderer.setAnimationLoop(() => {
   timer.update();
@@ -660,6 +754,7 @@ renderer.setAnimationLoop(() => {
     return;
   }
   const dt = rawDt;
+  tunePixelRatio(timer.getDelta());
 
   // Gather movement input (WASD + Arrows + Messenger-style Touch-Anywhere Dynamic Joystick)
   let inputX = ui.touchInput.x;
@@ -745,13 +840,13 @@ renderer.setAnimationLoop(() => {
     },
   });
 
-  // Follow player with Shadow-Casting Sun so crisp shadows work everywhere on the sphere!
-  sunLight.position.copy(character.state.worldPos).addScaledVector(_sunOffset, 32);
-  sunLight.target.position.copy(character.state.worldPos);
-  sunLight.target.updateMatrixWorld();
+  ui.updateStarChip(hiddenStars.update(gameState.elapsed, character.state.dir, gameState.started && !ui.isModalOpen()));
 
   // Update Camera (handles distant planet showcase -> smooth zoom-in -> auto-follow!)
   updateCamera(dt);
+  updateCutaway();
+  updateSunAndSky();
+  props.updateVisibility(camera.position);
 
   // Update HUD Zone, Sneak badge & Adaptive Calm Soundscape (wind, water stream, birds, music)
   const biome = getBiomeInfo(character.state.dir);
@@ -834,6 +929,9 @@ renderer.setAnimationLoop(() => {
     }
   }
 
+  // Phones refresh shadows every other frame: the shadow pass redraws all nearby scenery
+  frameCount++;
+  renderer.shadowMap.needsUpdate = !isMobile || frameCount % 2 === 0;
   renderer.render(scene, camera);
 });
 
@@ -848,6 +946,7 @@ Object.assign(window, {
     npcSystem,
     character,
     insectSystem,
+    hiddenStars,
     gameState,
     startNow() {
       if (loadingEl) loadingEl.classList.add('fade-out');

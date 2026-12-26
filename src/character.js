@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import {
-  makeStylizedMesh,
   createToonMaterial,
+  createCanvasTexture,
+  bakeStaticMeshes,
   orientObjectOnSphere,
   sphericalAngle,
   clamp,
   latLonToDir,
-} from './utils.js?v=3';
+} from './utils.js?v=20';
+import { ball, smallBall, softBox, lathe, tube, taper, plate, put, addFace } from './shapes.js?v=20';
 import {
   PLANET_RADIUS,
   getWalkableRadius,
   getBiomeInfo,
-} from './planet.js?v=3';
+} from './planet.js?v=20';
 
 // Curated storybook outfit palettes, hat styles & net styles for Shaheen
 export const OUTFIT_THEMES = {
@@ -115,11 +117,11 @@ export function createExplorerCharacter(scene) {
 
   // Subtle grounded contact shadow blob beneath feet
   const shadowBlob = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 16),
+    new THREE.CircleGeometry(0.42, 32),
     new THREE.MeshBasicMaterial({
       color: 0x1e2b24,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.22,
       depthWrite: false,
     })
   );
@@ -129,7 +131,7 @@ export function createExplorerCharacter(scene) {
 
   // Subtle stealth ring shown while sneaking (Mengendap)
   const stealthRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.56, 0.68, 24),
+    new THREE.RingGeometry(0.6, 0.67, 64),
     new THREE.MeshBasicMaterial({
       color: 0x8ef5c8,
       transparent: true,
@@ -144,174 +146,182 @@ export function createExplorerCharacter(scene) {
 
   // --- LEGS & BOOTS ---
   const shortsMat = createToonMaterial(0x6d5a47);
-  const skinMat = createToonMaterial(0xf5c9a3);
-  const sockMat = createToonMaterial(0xf8f1df);
+  const skinMat = createToonMaterial(0xf9cda6);
+  const sockMat = createToonMaterial(0xfff8e8);
   const bootMat = createToonMaterial(0x874c34);
+  const soleMat = createToonMaterial(0x4a3028);
+  const creamMat = createToonMaterial(0xfff3d6);
+  const goldMat = createToonMaterial(0xffd166);
+  const O = { outline: 1 };
 
   function buildLeg(side) {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.145, 0.56, 0);
-
-    const shortCuff = makeStylizedMesh(new THREE.CylinderGeometry(0.115, 0.125, 0.22, 8), shortsMat, { outline: 0.065 });
-    shortCuff.position.y = -0.10;
-    hip.add(shortCuff);
-
-    const shin = makeStylizedMesh(new THREE.CylinderGeometry(0.082, 0.082, 0.22, 8), skinMat, { outline: 0.065 });
-    shin.position.y = -0.28;
-    hip.add(shin);
-
-    const sock = makeStylizedMesh(new THREE.CylinderGeometry(0.088, 0.086, 0.11, 8), sockMat, { castShadow: false });
-    sock.position.y = -0.39;
-    hip.add(sock);
-
-    const boot = makeStylizedMesh(new THREE.BoxGeometry(0.19, 0.15, 0.29), bootMat, { outline: 0.065 });
-    boot.position.set(0, -0.49, 0.045);
-    hip.add(boot);
-
+    hip.position.set(side * 0.135, 0.56, 0);
+    put(hip, lathe([[0.105, -0.21], [0.138, -0.205], [0.138, -0.17], [0.13, -0.16], [0.122, 0.04], [0.08, 0.09]], 18), shortsMat, [0, 0, 0], O);
+    put(hip, lathe([[0.07, -0.42], [0.08, -0.32], [0.072, -0.2], [0.075, -0.1]], 16), skinMat, [0, 0, 0], O);
+    // Folded sock cuff
+    put(hip, lathe([[0.075, -0.45], [0.088, -0.42], [0.098, -0.39], [0.1, -0.35], [0.09, -0.33], [0.072, -0.335]], 16), sockMat, [0, 0, 0], O);
+    // Rounded hiking boot with toe cap, sole and laces
+    put(hip, lathe([[0.1, -0.53], [0.105, -0.47], [0.1, -0.415], [0.088, -0.405]], 16), bootMat, [0, 0, -0.005], O);
+    put(hip, ball, bootMat, [0, -0.495, 0.075], { scale: [0.205, 0.165, 0.31], outline: 1 });
+    put(hip, softBox(0.215, 0.05, 0.35, 0.024), soleMat, [0, -0.553, 0.05], O);
+    for (let i = 0; i < 3; i++) {
+      put(hip, softBox(0.1, 0.014, 0.018, 0.006), creamMat, [0, -0.412 - i * 0.017, 0.075 + i * 0.04], { rot: [0.35, 0, 0], castShadow: false });
+    }
+    rig.add(hip);
     return hip;
   }
-
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
-  rig.add(leftLeg, rightLeg);
 
   // --- TORSO (Customizable Shirt + Explorer Vest + Pockets + Optional Scarf) ---
   const torsoGroup = new THREE.Group();
   torsoGroup.position.y = 0.86;
   rig.add(torsoGroup);
+  const torso = new THREE.Group();
+  torsoGroup.add(torso);
 
   const shirtMat = createToonMaterial(0x4ca69a);
   const vestMat = createToonMaterial(0xebd8b0);
   const pocketMat = createToonMaterial(0xd4be8e);
   const kerchiefMat = createToonMaterial(0xdf7356);
 
-  const shirt = makeStylizedMesh(new THREE.CapsuleGeometry(0.24, 0.30, 5, 10), shirtMat, { outline: 0.055 });
-  torsoGroup.add(shirt);
-
-  const vest = makeStylizedMesh(new THREE.CylinderGeometry(0.255, 0.275, 0.42, 10), vestMat, { outline: 0.055 });
-  vest.position.y = -0.02;
-  torsoGroup.add(vest);
-
-  for (const sx of [-0.12, 0.12]) {
-    const pkt = makeStylizedMesh(new THREE.BoxGeometry(0.11, 0.12, 0.06), pocketMat, { castShadow: false });
-    pkt.position.set(sx, -0.06, 0.24);
-    torsoGroup.add(pkt);
+  put(torso, lathe([[0.001, -0.34], [0.2, -0.32], [0.24, -0.2], [0.235, 0.0], [0.225, 0.14], [0.17, 0.25], [0.09, 0.3], [0.09, 0.34]], 28), shirtMat, [0, 0, 0], O);
+  put(torso, lathe([[0.2, -0.33], [0.252, -0.31], [0.255, -0.24], [0.24, -0.22]], 28), shortsMat, [0, 0, 0], O);
+  // Belt + buckle
+  put(torso, lathe([[0.24, -0.25], [0.264, -0.245], [0.264, -0.2], [0.24, -0.195]], 28), soleMat, [0, 0, 0], { castShadow: false });
+  put(torso, softBox(0.09, 0.065, 0.02, 0.012), goldMat, [0, -0.222, 0.268], { castShadow: false });
+  // Vest wraps the body and stays open down the middle
+  const gap = 0.3;
+  const vestGeo = new THREE.LatheGeometry(
+    [[0.268, -0.19], [0.272, -0.16], [0.262, 0.02], [0.25, 0.14], [0.2, 0.235], [0.17, 0.26]].map(([r, y]) => new THREE.Vector2(r, y)),
+    26, gap, Math.PI * 2 - gap * 2
+  );
+  put(torso, vestGeo, vestMat, [0, 0, 0], O);
+  for (const s of [-1, 1]) {
+    const hem = [[-0.19, 0.27], [-0.05, 0.268], [0.06, 0.261], [0.14, 0.252], [0.23, 0.203]].map(([y, r]) => [Math.sin(gap) * r * s, y, Math.cos(gap) * r]);
+    put(torso, tube(hem, 0.013, { segments: 10 }), pocketMat, [0, 0, 0], { castShadow: false });
+    // Flapped pocket with a button
+    const pocket = new THREE.Group();
+    pocket.position.set(s * 0.152, -0.085, 0.222);
+    pocket.rotation.y = s * 0.6;
+    torso.add(pocket);
+    put(pocket, softBox(0.12, 0.12, 0.03, 0.015), pocketMat, [0, 0, 0.004], O);
+    put(pocket, softBox(0.128, 0.045, 0.036, 0.012), vestMat, [0, 0.048, 0.006], O);
+    put(pocket, smallBall, goldMat, [0, 0.04, 0.027], { scale: 0.022, castShadow: false });
   }
-  // Cozy visible explorer scarf (Syal Leher): chunky neck wrap + front drape + fluttering back tail!
+  for (const y of [0.1, 0.0, -0.1]) put(torso, smallBall, creamMat, [0, y, 0.236], { scale: [0.03, 0.03, 0.016], castShadow: false });
+
+  // Cozy explorer scarf: chunky neck wrap + front drape + fluttering back tail
   const kerchief = new THREE.Group();
   kerchief.position.y = 0.24;
+  torsoGroup.add(kerchief);
+  const wrapGeo = new THREE.TorusGeometry(0.17, 0.07, 12, 28);
+  put(kerchief, wrapGeo, kerchiefMat, [0, 0.0, 0.01], { rot: [Math.PI / 2 + 0.12, 0, 0], outline: 1 });
+  put(kerchief, wrapGeo, kerchiefMat, [0, 0.055, 0.0], { rot: [Math.PI / 2 - 0.1, 0, 0], scale: [0.9, 0.9, 0.85], outline: 1 });
+  put(kerchief, ball, kerchiefMat, [0.06, -0.02, 0.225], { scale: [0.13, 0.12, 0.1], outline: 1 });
+  const scarfTail = () => plate((s) => {
+    s.moveTo(-0.045, 0);
+    s.quadraticCurveTo(-0.08, -0.14, -0.08, -0.27);
+    s.lineTo(-0.04, -0.25); s.lineTo(0, -0.28); s.lineTo(0.04, -0.25); s.lineTo(0.08, -0.27);
+    s.quadraticCurveTo(0.08, -0.14, 0.045, 0);
+  }, 0.035);
+  put(kerchief, scarfTail(), kerchiefMat, [0.075, -0.05, 0.262], { rot: [-0.06, 0.15, 0.12], outline: 1 });
+  put(kerchief, softBox(0.15, 0.028, 0.042, 0.008), creamMat, [0.1, -0.255, 0.278], { rot: [-0.06, 0.15, 0.12], castShadow: false });
 
-  const scarfWrap = makeStylizedMesh(new THREE.TorusGeometry(0.255, 0.078, 8, 16), kerchiefMat, { outline: 0.05 });
-  scarfWrap.rotation.x = Math.PI / 2;
-  kerchief.add(scarfWrap);
-
-  // Front scarf knot & bib drape visible clearly from front 3/4 view
-  const scarfKnot = makeStylizedMesh(new THREE.SphereGeometry(0.088, 8, 8), kerchiefMat, { outline: 0.055 });
-  scarfKnot.position.set(0.06, -0.02, 0.27);
-  kerchief.add(scarfKnot);
-
-  const scarfFrontTail = makeStylizedMesh(new THREE.BoxGeometry(0.14, 0.28, 0.055), kerchiefMat, { outline: 0.05 });
-  scarfFrontTail.position.set(0.08, -0.17, 0.285);
-  scarfFrontTail.rotation.set(-0.1, 0.12, -0.14);
-  kerchief.add(scarfFrontTail);
-
-  // Cute fluttering tail at the back so the scarf looks lively when running too!
   const scarfBackTail = new THREE.Group();
-  scarfBackTail.position.set(-0.08, -0.02, -0.25);
-  const backCloth = makeStylizedMesh(new THREE.BoxGeometry(0.13, 0.26, 0.05), kerchiefMat, { outline: 0.05 });
-  backCloth.position.set(0, -0.12, -0.04);
-  backCloth.rotation.x = 0.28;
-  scarfBackTail.add(backCloth);
+  scarfBackTail.userData.dynamic = true;
+  scarfBackTail.position.set(-0.08, 0.02, -0.2);
+  put(scarfBackTail, scarfTail(), kerchiefMat, [0, 0.02, -0.04], { rot: [0.28, 0, 0], outline: 1 });
   kerchief.add(scarfBackTail);
 
-  torsoGroup.add(kerchief);
-
-  // --- BACKPACK + ROLLED MAP + GLOWING SPECIMEN JAR ---
+  // --- BACKPACK + BEDROLL + GLOWING SPECIMEN JAR ---
   const backpack = new THREE.Group();
-  backpack.position.set(0, 0.02, -0.29);
+  backpack.position.set(0, 0.0, -0.33);
   torsoGroup.add(backpack);
 
   const packBodyMat = createToonMaterial(0x8f6b4b);
   const packFlapMat = createToonMaterial(0xa87f5a);
-  const packBody = makeStylizedMesh(new THREE.BoxGeometry(0.40, 0.44, 0.24), packBodyMat, { outline: 0.055 });
-  backpack.add(packBody);
-
-  const packFlap = makeStylizedMesh(new THREE.BoxGeometry(0.42, 0.15, 0.26), packFlapMat, { outline: 0.055 });
-  packFlap.position.set(0, 0.17, 0.01);
-  backpack.add(packFlap);
-
-  const mapRoll = makeStylizedMesh(new THREE.CylinderGeometry(0.065, 0.065, 0.44, 8), 0xf6ebd4, { outline: 0.06 });
-  mapRoll.rotation.z = Math.PI / 2;
-  mapRoll.position.set(0, -0.25, 0);
-  backpack.add(mapRoll);
+  put(backpack, softBox(0.42, 0.44, 0.24, 0.075), packBodyMat, [0, 0, 0], O);
+  put(backpack, softBox(0.45, 0.2, 0.28, 0.07), packFlapMat, [0, 0.155, -0.005], O);
+  put(backpack, softBox(0.28, 0.17, 0.08, 0.035), packFlapMat, [0, -0.1, -0.135], O);
+  put(backpack, softBox(0.29, 0.05, 0.09, 0.02), packBodyMat, [0, -0.03, -0.136], { castShadow: false });
+  for (const s of [-0.11, 0.11]) {
+    put(backpack, softBox(0.04, 0.17, 0.016, 0.007), soleMat, [s, 0.07, -0.148], { castShadow: false });
+    put(backpack, softBox(0.055, 0.045, 0.02, 0.01), goldMat, [s, 0.03, -0.155], { castShadow: false });
+  }
+  put(backpack, tube([[-0.05, 0.24, 0], [0, 0.31, 0], [0.05, 0.24, 0]], 0.014), soleMat);
+  // Rolled sleeping mat with spiral ends and straps
+  put(backpack, lathe([[0.001, -0.27], [0.075, -0.27], [0.082, -0.25], [0.082, 0.25], [0.075, 0.27], [0.001, 0.27]], 18), 0xf4dfb4, [0, -0.285, -0.01], { rot: [0, 0, Math.PI / 2], outline: 1 });
+  for (const s of [-1, 1]) {
+    put(backpack, new THREE.TorusGeometry(0.045, 0.009, 6, 16), soleMat, [s * 0.272, -0.285, -0.01], { rot: [0, Math.PI / 2, 0], castShadow: false });
+    put(backpack, new THREE.TorusGeometry(0.084, 0.011, 6, 20), soleMat, [s * 0.14, -0.285, -0.01], { rot: [0, Math.PI / 2, 0], castShadow: false });
+    // Shoulder straps over the vest
+    put(backpack, tube([[s * 0.15, 0.17, 0.12], [s * 0.165, 0.275, 0.29], [s * 0.185, 0.16, 0.54], [s * 0.225, -0.05, 0.52], [s * 0.235, -0.16, 0.3], [s * 0.17, -0.18, 0.12]], 0.021, { segments: 22 }), packFlapMat, [0, 0, 0], O);
+  }
 
   const jarGroup = new THREE.Group();
-  jarGroup.position.set(0.24, -0.06, 0.02);
+  jarGroup.position.set(0.27, -0.06, 0.0);
   const jarGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.085, 0.085, 0.21, 8),
-    new THREE.MeshBasicMaterial({ color: 0xbff7ef, transparent: true, opacity: 0.65 })
+    lathe([[0.07, -0.11], [0.088, -0.09], [0.088, 0.06], [0.07, 0.09]], 20),
+    new THREE.MeshBasicMaterial({ color: 0xc9fbf4, transparent: true, opacity: 0.5, depthWrite: false })
   );
-  const jarLid = makeStylizedMesh(new THREE.CylinderGeometry(0.092, 0.092, 0.05, 8), 0xd49654, { castShadow: false });
-  jarLid.position.y = 0.11;
-  const jarGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(0.048, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffe670 })
-  );
+  const jarGlow = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ color: 0xffe35c }));
+  const jarGlowHolder = new THREE.Group();
+  jarGlowHolder.scale.setScalar(0.1);
+  jarGlowHolder.userData.dynamic = true;
+  jarGlowHolder.add(jarGlow);
   jarGlow.visible = false;
-  jarGroup.add(jarGlass, jarLid, jarGlow);
+  put(jarGroup, lathe([[0.001, 0.13], [0.085, 0.128], [0.09, 0.12], [0.09, 0.085], [0.07, 0.08]].reverse(), 20), 0xd49654, [0, 0, 0], O);
+  put(jarGroup, lathe([[0.001, -0.115], [0.08, -0.115], [0.086, -0.09]], 20), 0x8fd6cf, [0, 0, 0], O);
+  put(jarGroup, tube([[0.055, -0.07, 0.07], [0.058, 0.0, 0.074], [0.055, 0.05, 0.07]], 0.007), new THREE.MeshBasicMaterial({ color: 0xffffff }), [0, 0, 0], { castShadow: false });
+  jarGroup.add(jarGlass, jarGlowHolder);
   backpack.add(jarGroup);
 
   // --- HEAD, OPTIONAL ROUND GLASSES & 4 SWAPPABLE 3D HATS ---
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.50, 0);
+  headGroup.position.set(0, 0.5, 0);
   torsoGroup.add(headGroup);
+  const headBase = new THREE.Group();
+  headGroup.add(headBase);
 
-  const head = makeStylizedMesh(new THREE.SphereGeometry(0.305, 14, 12), skinMat, { outline: 0.055 });
-  headGroup.add(head);
+  put(headBase, new THREE.SphereGeometry(0.305, 36, 26), skinMat, [0, 0, 0], O);
+  addFace(headBase, 0.305, skinMat, { brow: 0x4a3024 });
 
-  const hairMat = createToonMaterial(0x4a3529);
-  const hairBack = makeStylizedMesh(new THREE.SphereGeometry(0.31, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), hairMat, { castShadow: false });
-  hairBack.rotation.x = -0.35;
-  hairBack.position.set(0, 0.04, -0.04);
-  headGroup.add(hairBack);
-
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x241d29 });
-  const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const cheekMat = new THREE.MeshBasicMaterial({ color: 0xf29688, transparent: true, opacity: 0.75 });
-  for (const sx of [-0.11, 0.11]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), eyeMat);
-    eye.position.set(sx, 0.01, 0.275);
-    headGroup.add(eye);
-
-    const shine = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shineMat);
-    shine.position.set(sx + 0.014, 0.025, 0.308);
-    headGroup.add(shine);
-
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), cheekMat);
-    cheek.scale.set(1.2, 0.65, 0.45);
-    cheek.position.set(sx * 1.65, -0.06, 0.24);
-    headGroup.add(cheek);
+  const hairMat = createToonMaterial(0x553828);
+  const hairDark = createToonMaterial(0x432b1f);
+  put(headBase, new THREE.SphereGeometry(0.322, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, [0, 0.02, -0.035], { rot: [-0.42, 0, 0], outline: 1 });
+  // Tousled fringe, sideburns and nape locks
+  const lock = (from, mid, to, r = 0.05, mat = hairMat) => put(headBase, taper([from, mid, to], r, 0.008, { segments: 8, sides: 8 }), mat, [0, 0, 0], O);
+  lock([-0.05, 0.27, 0.16], [-0.12, 0.215, 0.255], [-0.2, 0.115, 0.245], 0.062);
+  lock([0.02, 0.28, 0.16], [-0.01, 0.235, 0.27], [-0.075, 0.135, 0.298], 0.062);
+  lock([0.06, 0.27, 0.15], [0.09, 0.22, 0.262], [0.055, 0.135, 0.3], 0.058);
+  lock([0.12, 0.25, 0.13], [0.18, 0.19, 0.225], [0.2, 0.1, 0.24], 0.058);
+  for (const s of [-1, 1]) {
+    lock([s * 0.27, 0.14, 0.03], [s * 0.305, 0.03, 0.075], [s * 0.285, -0.075, 0.09], 0.05);
+    lock([s * 0.15, 0.02, -0.27], [s * 0.17, -0.12, -0.27], [s * 0.13, -0.23, -0.21], 0.075, hairDark);
   }
+  lock([0, 0.02, -0.3], [0, -0.13, -0.3], [0.02, -0.25, -0.23], 0.09, hairDark);
 
-  // Optional Round Explorer Glasses accessory
+  // Optional round explorer glasses
   const glassesGroup = new THREE.Group();
   glassesGroup.visible = false;
-  const frameMat = new THREE.MeshBasicMaterial({ color: 0x3d2e26 });
-  const lensMat = new THREE.MeshBasicMaterial({ color: 0xe8fbff, transparent: true, opacity: 0.32 });
-  for (const sx of [-0.11, 0.11]) {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.014, 6, 14), frameMat);
-    rim.position.set(sx, 0.015, 0.305);
-    glassesGroup.add(rim);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.066, 12), lensMat);
-    lens.position.set(sx, 0.015, 0.302);
-    glassesGroup.add(lens);
-  }
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.018, 0.018), frameMat);
-  bridge.position.set(0, 0.02, 0.308);
-  glassesGroup.add(bridge);
   headGroup.add(glassesGroup);
+  const frameMat = createToonMaterial(0x5b3a26);
+  const lensMat = new THREE.MeshBasicMaterial({ color: 0xe8fbff, transparent: true, opacity: 0.26, depthWrite: false });
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Group();
+    eye.position.set(s * 0.112, 0.005, 0.312);
+    eye.rotation.y = s * 0.24;
+    glassesGroup.add(eye);
+    put(eye, new THREE.TorusGeometry(0.078, 0.013, 10, 28), frameMat, [0, 0, 0], { castShadow: false });
+    eye.add(new THREE.Mesh(new THREE.CircleGeometry(0.074, 24), lensMat));
+    put(eye, softBox(0.012, 0.05, 0.004, 0.001), new THREE.MeshBasicMaterial({ color: 0xffffff }), [-0.03, 0.02, 0.006], { rot: [0, 0, -0.6], castShadow: false });
+    put(glassesGroup, tube([[s * 0.186, 0.01, 0.295], [s * 0.285, 0.02, 0.17], [s * 0.318, 0.02, 0.02]], 0.01), frameMat, [0, 0, 0], { castShadow: false });
+  }
+  put(glassesGroup, tube([[-0.036, 0.015, 0.328], [0, 0.03, 0.334], [0.036, 0.015, 0.328]], 0.011), frameMat, [0, 0, 0], { castShadow: false });
 
-  // Hat container holding 4 handcrafted swappable 3D hats!
+  // Hat container holding 4 handcrafted swappable 3D hats
   const hatGroup = new THREE.Group();
   hatGroup.position.set(0, 0.21, -0.01);
   hatGroup.rotation.x = -0.08;
@@ -320,96 +330,98 @@ export function createExplorerCharacter(scene) {
   const hatMat = createToonMaterial(0x6c9665);
   const hatBandMat = createToonMaterial(0xd96b52);
 
-  // Hat 1: Bucket Hat (Topi Rimba)
+  // Hat 1: Bucket Hat (Topi Rimba) with stitched brim and leaf pin
   const hatBucket = new THREE.Group();
-  const hatBrim = makeStylizedMesh(new THREE.CylinderGeometry(0.34, 0.50, 0.13, 14), hatMat, { outline: 0.05 });
-  hatBrim.position.y = -0.02;
-  const hatCrown = makeStylizedMesh(new THREE.CylinderGeometry(0.27, 0.34, 0.25, 14), hatMat, { outline: 0.05 });
-  hatCrown.position.y = 0.13;
-  const hatBand = makeStylizedMesh(new THREE.CylinderGeometry(0.348, 0.352, 0.065, 14), hatBandMat, { castShadow: false });
-  hatBand.position.y = 0.055;
-  const leafPin = makeStylizedMesh(new THREE.BoxGeometry(0.11, 0.07, 0.03), 0xffd166, { castShadow: false });
-  leafPin.position.set(0.29, 0.09, 0.16);
-  leafPin.rotation.set(0, 0.55, 0.35);
-  hatBucket.add(hatBrim, hatCrown, hatBand, leafPin);
+  put(hatBucket, lathe([[0.3, -0.0], [0.5, -0.11], [0.52, -0.105], [0.52, -0.085], [0.42, -0.02], [0.345, 0.05], [0.325, 0.12], [0.285, 0.225], [0.25, 0.262], [0.001, 0.275]], 40), hatMat, [0, 0, 0], O);
+  put(hatBucket, lathe([[0.34, 0.03], [0.362, 0.035], [0.35, 0.095], [0.33, 0.1]], 40), hatBandMat, [0, 0, 0], { castShadow: false });
+  for (const [r, y] of [[0.476, -0.054], [0.434, -0.026]]) {
+    put(hatBucket, new THREE.TorusGeometry(r, 0.005, 5, 48), creamMat, [0, y, 0], { rot: [Math.PI / 2, 0, 0], castShadow: false });
+  }
+  for (const s of [-1, 1]) put(hatBucket, new THREE.TorusGeometry(0.018, 0.007, 6, 14), goldMat, [s * 0.315, 0.155, 0.02], { rot: [0, Math.PI / 2, 0], castShadow: false });
+  const leafPin = plate((s) => {
+    s.moveTo(-0.075, 0);
+    s.quadraticCurveTo(-0.01, 0.065, 0.085, 0.01);
+    s.quadraticCurveTo(0, -0.055, -0.075, 0);
+  }, 0.018);
+  put(hatBucket, leafPin, goldMat, [0.21, 0.09, 0.305], { rot: [0, 0.6, 0.6], outline: 1 });
+  put(hatBucket, leafPin, 0x8ed67a, [0.245, 0.075, 0.28], { rot: [0, 0.7, -0.3], outline: 1 });
   hatGroup.add(hatBucket);
 
-  // Hat 2: Wide Sun Straw Hat (Topi Jerami)
+  // Hat 2: Wide Sun Straw Hat (Topi Jerami) with woven rings
   const hatStraw = new THREE.Group();
   hatStraw.visible = false;
-  const strawMat = createToonMaterial(0xedd085);
-  const sBrim = makeStylizedMesh(new THREE.CylinderGeometry(0.60, 0.63, 0.06, 16), strawMat, { outline: 0.045 });
-  sBrim.position.y = 0.0;
-  const sCrown = makeStylizedMesh(new THREE.CylinderGeometry(0.26, 0.33, 0.24, 14), strawMat, { outline: 0.05 });
-  sCrown.position.y = 0.13;
-  const sRibbon = makeStylizedMesh(new THREE.CylinderGeometry(0.335, 0.34, 0.06, 14), hatBandMat, { castShadow: false });
-  sRibbon.position.y = 0.05;
-  hatStraw.add(sBrim, sCrown, sRibbon);
+  const strawMat = createToonMaterial(0xf2d583);
+  const strawDark = createToonMaterial(0xd6ae55);
+  put(hatStraw, lathe([[0.3, -0.03], [0.62, -0.055], [0.645, -0.04], [0.62, -0.02], [0.45, 0.015], [0.345, 0.03], [0.33, 0.14], [0.27, 0.235], [0.15, 0.275], [0.001, 0.285]], 44), strawMat, [0, 0, 0], O);
+  for (const [r, y] of [[0.6, -0.013], [0.535, 0.002], [0.47, 0.014], [0.41, 0.024], [0.318, 0.17], [0.285, 0.221], [0.21, 0.26], [0.11, 0.281]]) {
+    put(hatStraw, new THREE.TorusGeometry(r, 0.006, 5, 48), strawDark, [0, y, 0], { rot: [Math.PI / 2, 0, 0], castShadow: false });
+  }
+  put(hatStraw, lathe([[0.33, 0.03], [0.358, 0.035], [0.35, 0.1], [0.325, 0.105]], 40), hatBandMat, [0, 0, 0], { castShadow: false });
+  for (const s of [-1, 1]) put(hatStraw, ball, hatBandMat, [0.31 + s * 0.02, 0.07, -0.15 - s * 0.055], { scale: [0.05, 0.08, 0.12], rot: [s * 0.4, 0.5, 0], outline: 1 });
   hatGroup.add(hatStraw);
 
   // Hat 3: Sporty Explorer Cap (Topi Petualang)
   const hatCap = new THREE.Group();
   hatCap.visible = false;
-  const cDome = makeStylizedMesh(
-    new THREE.SphereGeometry(0.335, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    hatMat,
-    { outline: 0.05 }
-  );
-  cDome.position.y = -0.02;
-  const cVisor = makeStylizedMesh(new THREE.BoxGeometry(0.42, 0.055, 0.28), hatBandMat, { outline: 0.05 });
-  cVisor.position.set(0, 0.01, 0.30);
-  cVisor.rotation.x = 0.1;
-  const cButton = makeStylizedMesh(new THREE.SphereGeometry(0.045, 7, 7), 0xffd166, { castShadow: false });
-  cButton.position.y = 0.32;
-  hatCap.add(cDome, cVisor, cButton);
+  put(hatCap, new THREE.SphereGeometry(0.34, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.55), hatMat, [0, -0.03, 0], { scale: [1, 0.92, 1], outline: 1 });
+  const visorGeo = plate((s) => {
+    s.moveTo(-0.27, 0);
+    s.bezierCurveTo(-0.3, 0.2, -0.16, 0.36, 0, 0.36);
+    s.bezierCurveTo(0.16, 0.36, 0.3, 0.2, 0.27, 0);
+    s.quadraticCurveTo(0, 0.13, -0.27, 0);
+  }, 0.03, 14);
+  put(hatCap, visorGeo, hatBandMat, [0, 0.0, 0.2], { rot: [Math.PI / 2 + 0.16, 0, 0], outline: 1 });
+  for (let i = 0; i < 3; i++) put(hatCap, new THREE.TorusGeometry(0.342, 0.0055, 5, 32, Math.PI), creamMat, [0, -0.03, 0], { rot: [0, (i * Math.PI) / 3, 0], scale: [1, 0.92, 1], castShadow: false });
+  put(hatCap, smallBall, goldMat, [0, 0.285, 0], { scale: [0.08, 0.05, 0.08], outline: 1 });
+  put(hatCap, softBox(0.17, 0.12, 0.03, 0.03), creamMat, [0, 0.13, 0.302], { rot: [-0.42, 0, 0], outline: 1 });
+  put(hatCap, leafPin, 0x5fb35f, [0, 0.135, 0.325], { rot: [-0.42, 0, 0.5], scale: 0.75, castShadow: false });
   hatGroup.add(hatCap);
 
-  // Hat 4: Cozy Knit Beanie (Kupluk)
+  // Hat 4: Cozy Knit Beanie (Kupluk) with ribs and pom-pom
   const hatBeanie = new THREE.Group();
   hatBeanie.visible = false;
-  const bDome = makeStylizedMesh(
-    new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    hatMat,
-    { outline: 0.05 }
-  );
-  bDome.position.y = 0.0;
-  const bCuff = makeStylizedMesh(new THREE.TorusGeometry(0.305, 0.072, 8, 16), hatBandMat, { outline: 0.045 });
-  bCuff.rotation.x = Math.PI / 2;
-  bCuff.position.y = 0.02;
-  const bPom = makeStylizedMesh(new THREE.SphereGeometry(0.11, 9, 8), 0xfff4de, { outline: 0.055 });
-  bPom.position.y = 0.36;
-  hatBeanie.add(bDome, bCuff, bPom);
+  put(hatBeanie, new THREE.SphereGeometry(0.335, 36, 20, 0, Math.PI * 2, 0, Math.PI * 0.55), hatMat, [0, -0.02, 0], O);
+  put(hatBeanie, lathe([[0.31, -0.07], [0.36, -0.065], [0.372, -0.02], [0.362, 0.055], [0.32, 0.065]], 36), hatBandMat, [0, 0, 0], O);
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    put(hatBeanie, ball, hatBandMat, [Math.cos(a) * 0.362, -0.003, Math.sin(a) * 0.362], { scale: [0.045, 0.125, 0.045], castShadow: false });
+    if (i % 2 === 0) {
+      put(hatBeanie, tube([0.25, 0.6, 1.0, 1.4].map((p) => [Math.cos(a) * Math.cos(p) * 0.337, Math.sin(p) * 0.337 - 0.02, Math.sin(a) * Math.cos(p) * 0.337]), 0.009, { segments: 8, sides: 5 }), hatBandMat, [0, 0, 0], { castShadow: false });
+    }
+  }
+  put(hatBeanie, ball, 0xfff6e2, [0, 0.375, 0], { scale: 0.21, outline: 1 });
+  for (let i = 0; i < 22; i++) {
+    const y = 1 - ((i + 0.5) / 22) * 1.8;
+    const r = Math.sqrt(1 - y * y);
+    put(hatBeanie, smallBall, i % 3 ? 0xfff6e2 : 0xf3e2bd, [Math.cos(i * 2.4) * r * 0.09, 0.375 + y * 0.09, Math.sin(i * 2.4) * r * 0.09], { scale: 0.07, castShadow: false });
+  }
   hatGroup.add(hatBeanie);
 
-  const hatMeshes = {
-    bucket: hatBucket,
-    straw: hatStraw,
-    cap: hatCap,
-    beanie: hatBeanie,
-  };
+  const hatMeshes = { bucket: hatBucket, straw: hatStraw, cap: hatCap, beanie: hatBeanie };
 
   // --- ARMS & CUSTOMIZABLE BUG-CATCHING NET ---
   function buildArm(side) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.31, 0.13, 0);
-
-    const sleeve = makeStylizedMesh(new THREE.CylinderGeometry(0.085, 0.095, 0.16, 8), shirtMat, { outline: 0.065 });
-    sleeve.position.y = -0.08;
-    shoulder.add(sleeve);
-
-    const forearm = makeStylizedMesh(new THREE.CapsuleGeometry(0.068, 0.20, 4, 8), skinMat, { outline: 0.065 });
-    forearm.position.y = -0.26;
-    shoulder.add(forearm);
-
+    shoulder.position.set(side * 0.275, 0.14, 0);
+    shoulder.userData.dynamic = true;
+    const arm = new THREE.Group();
+    arm.rotation.z = side * 0.12;
+    shoulder.add(arm);
+    put(arm, lathe([[0.075, -0.17], [0.102, -0.165], [0.102, -0.135], [0.094, -0.125], [0.088, -0.02], [0.06, 0.055], [0.001, 0.075]], 18), shirtMat, [0, 0, 0], O);
+    put(arm, lathe([[0.046, -0.35], [0.058, -0.27], [0.062, -0.14]], 14), skinMat, [0, 0, 0], O);
+    // Mitten hand with thumb and a woven bracelet
+    put(arm, ball, skinMat, [0, -0.375, 0.012], { scale: [0.115, 0.13, 0.125], outline: 1 });
+    put(arm, ball, skinMat, [-side * 0.045, -0.36, 0.055], { scale: [0.05, 0.085, 0.055], rot: [-0.5, 0, side * 0.4], outline: 1 });
+    put(arm, new THREE.TorusGeometry(0.054, 0.012, 6, 18), side < 0 ? goldMat : kerchiefMat, [0, -0.3, 0], { rot: [Math.PI / 2, 0, 0], castShadow: false });
+    torsoGroup.add(shoulder);
     return shoulder;
   }
-
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
-  torsoGroup.add(leftArm, rightArm);
 
   const netPivot = new THREE.Group();
-  netPivot.position.set(0, -0.35, 0.06);
+  netPivot.userData.dynamic = true;
+  netPivot.position.set(0.045, -0.37, 0.06);
   rightArm.add(netPivot);
 
   // Anchor tracking catch center regardless of which 3D net style is equipped
@@ -417,136 +429,102 @@ export function createExplorerCharacter(scene) {
   netTipAnchor.position.set(0, 0, 1.52);
   netPivot.add(netTipAnchor);
 
-  // --- NET 1: BAMBU (Segmented bamboo pole + joint rings + twine wrap + classic round brass hoop) ---
-  const netClassic = new THREE.Group();
-  const bambooMat = createToonMaterial(0xc49556);
-  const bambooNodeMat = createToonMaterial(0x8c6334);
-  const classicHandle = makeStylizedMesh(new THREE.CylinderGeometry(0.032, 0.038, 1.38, 7), bambooMat, { outline: 0.06 });
-  classicHandle.rotation.x = Math.PI / 2;
-  classicHandle.position.z = 0.52;
-  netClassic.add(classicHandle);
-
-  // Bamboo segmented node rings along shaft
-  for (const nz of [0.18, 0.52, 0.86, 1.12]) {
-    const node = makeStylizedMesh(new THREE.TorusGeometry(0.041, 0.014, 6, 10), bambooNodeMat, { castShadow: false });
-    node.position.z = nz;
-    netClassic.add(node);
+  // Real woven mesh for the bags: crisp threads with see-through holes
+  function netBag(radius, depth, color, pos, scale = [1, 1, 1], segments = 32) {
+    const map = createCanvasTexture(128, 128, (ctx) => {
+      ctx.fillStyle = 'rgba(255,255,255,.2)';
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = 'rgba(255,255,255,.95)';
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      for (const o of [-128, 0, 128]) {
+        ctx.moveTo(o, 0); ctx.lineTo(o + 128, 128);
+        ctx.moveTo(o + 128, 0); ctx.lineTo(o, 128);
+      }
+      ctx.stroke();
+    });
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(22, 7);
+    const geo = lathe([[0.02, -1], [0.3, -0.94], [0.58, -0.76], [0.8, -0.46], [0.94, -0.18], [1, 0]].map(([r, y]) => [r * radius, y * depth]), segments);
+    const bag = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, color, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    bag.position.set(...pos);
+    bag.scale.set(...scale);
+    return bag;
   }
-  const classicHoop = makeStylizedMesh(new THREE.TorusGeometry(0.34, 0.035, 7, 16), 0xe6b655, { outline: 0.05 });
-  classicHoop.rotation.x = Math.PI / 2;
-  classicHoop.position.set(0, 0, 1.52);
-  netClassic.add(classicHoop);
+  const alongZ = [Math.PI / 2, 0, 0];
 
-  const classicBag = new THREE.Mesh(
-    new THREE.ConeGeometry(0.33, 0.68, 12, 1, true),
-    new THREE.MeshToonMaterial({ color: 0xf7fbff, transparent: true, opacity: 0.74, side: THREE.DoubleSide })
-  );
-  classicBag.rotation.x = Math.PI;
-  classicBag.position.set(0, -0.34, 1.52);
-  netClassic.add(classicBag);
+  // --- NET 1: BAMBU (segmented bamboo pole, twine grip, brass hoop) ---
+  const netClassic = new THREE.Group();
+  const bambooMat = createToonMaterial(0xd8ab5f);
+  const bambooNodeMat = createToonMaterial(0x9c7038);
+  for (let i = 0; i < 5; i++) {
+    put(netClassic, lathe([[0.041, -0.142], [0.034, -0.12], [0.032, 0.12], [0.041, 0.142]], 14), i % 2 ? bambooMat : createToonMaterial(0xcb9c50), [0, 0, -0.06 + i * 0.284], { rot: alongZ, outline: 1 });
+    put(netClassic, new THREE.TorusGeometry(0.041, 0.009, 7, 18), bambooNodeMat, [0, 0, 0.082 + i * 0.284], { castShadow: false });
+  }
+  for (let i = 0; i < 7; i++) put(netClassic, new THREE.TorusGeometry(0.041, 0.013, 7, 16), 0xf3e3bd, [0, 0, -0.09 + i * 0.024], { castShadow: false });
+  put(netClassic, new THREE.TorusGeometry(0.34, 0.03, 12, 44), 0xf0c04e, [0, 0, 1.56], { rot: alongZ, outline: 1 });
+  put(netClassic, new THREE.TorusGeometry(0.34, 0.036, 8, 12, 0.5), 0xf3e3bd, [0, 0, 1.56], { rot: [Math.PI / 2, 0, -Math.PI / 2 - 0.25], castShadow: false });
+  netClassic.add(netBag(0.335, 0.68, 0xffffff, [0, 0, 1.56]));
   netPivot.add(netClassic);
 
-  // --- NET 2: PINUS (Rustic cedar branch fork + wide oval emerald hoop + 2 sprouting leaves & pinecone!) ---
+  // --- NET 2: PINUS (cedar branch fork, oval emerald hoop, leaves & pinecone) ---
   const netForest = new THREE.Group();
   netForest.visible = false;
-  const cedarMat = createToonMaterial(0x6b4b35);
-  const forestHandle = makeStylizedMesh(new THREE.CylinderGeometry(0.036, 0.044, 1.24, 7), cedarMat, { outline: 0.06 });
-  forestHandle.rotation.x = Math.PI / 2;
-  forestHandle.position.z = 0.45;
-  netForest.add(forestHandle);
-
-  // Forked wooden Y-prongs joining the wider oval hoop
-  for (const sx of [-1, 1]) {
-    const prong = makeStylizedMesh(new THREE.CylinderGeometry(0.024, 0.032, 0.34, 6), cedarMat, { outline: 0.06 });
-    prong.rotation.x = Math.PI / 2;
-    prong.rotation.z = sx * -0.45;
-    prong.position.set(sx * 0.09, 0, 1.13);
-    netForest.add(prong);
-
-    // Cute fresh green pine/forest leaves sprouting right at the branch joint!
-    const leaf = makeStylizedMesh(new THREE.ConeGeometry(0.085, 0.25, 4), sx < 0 ? 0x52a866 : 0x6ac474, { outline: 0.06, castShadow: false });
-    leaf.position.set(sx * 0.14, 0.09, 1.05);
-    leaf.rotation.set(0.35, 0, sx * -0.85);
-    netForest.add(leaf);
+  const cedarMat = createToonMaterial(0x7b563c);
+  put(netForest, taper([[0, 0, -0.2], [0.012, 0.01, 0.3], [-0.01, 0, 0.7], [0, 0, 1.03]], 0.046, 0.037, { segments: 16, sides: 12 }), cedarMat, [0, 0, 0], O);
+  for (let i = 0; i < 4; i++) put(netForest, ball, 0x5d3e2a, [i % 2 ? 0.032 : -0.032, 0.012, 0.12 + i * 0.22], { scale: [0.035, 0.03, 0.06], castShadow: false });
+  for (const s of [-1, 1]) {
+    put(netForest, taper([[0, 0, 0.98], [s * 0.06, 0, 1.12], [s * 0.21, 0, 1.25]], 0.034, 0.024, { sides: 10 }), cedarMat, [0, 0, 0], O);
+    for (const [dz, k, c] of [[0, 1, 0x4fae62], [-0.07, 0.75, 0x7ed27a]]) {
+      put(netForest, leafPin, c, [s * 0.1, 0.075, 1.04 + dz], { rot: [-Math.PI / 2 + 0.35, 0, s > 0 ? 0.6 : Math.PI - 0.6], scale: 1.7 * k, outline: 1 });
+    }
   }
-
-  // Wider oval pine-emerald hoop
-  const forestHoop = makeStylizedMesh(new THREE.TorusGeometry(0.36, 0.038, 7, 16), 0x4ca87a, { outline: 0.05 });
-  forestHoop.rotation.x = Math.PI / 2;
-  forestHoop.scale.set(1.18, 1.05, 1);
-  forestHoop.position.set(0, 0, 1.56);
-  netForest.add(forestHoop);
-
-  const forestBag = new THREE.Mesh(
-    new THREE.ConeGeometry(0.35, 0.74, 12, 1, true),
-    new THREE.MeshToonMaterial({ color: 0xdfffe9, transparent: true, opacity: 0.76, side: THREE.DoubleSide })
-  );
-  forestBag.rotation.x = Math.PI;
-  forestBag.scale.set(1.16, 1, 1.04);
-  forestBag.position.set(0, -0.37, 1.56);
-  netForest.add(forestBag);
+  for (let i = 0; i < 12; i++) put(netForest, smallBall, i % 2 ? 0x9a6a42 : 0x80532f, [Math.cos(i * 2.4) * 0.028, -0.06 - i * 0.009, 1.0 + Math.sin(i * 2.4) * 0.028], { scale: [0.045, 0.035, 0.045], castShadow: false });
+  put(netForest, new THREE.TorusGeometry(0.36, 0.034, 12, 44), 0x43a874, [0, 0, 1.58], { rot: alongZ, scale: [1.12, 1, 1], outline: 1 });
+  netForest.add(netBag(0.352, 0.74, 0xc9ffdc, [0, 0, 1.58], [1.12, 1, 1]));
   netPivot.add(netForest);
 
-  // --- NET 3: BINTANG (Plum staff + golden ferrule + hexagonal crown hoop + spinning star charm!) ---
+  // --- NET 3: BINTANG (plum staff, golden ferrules, hexagonal hoop, spinning star charm) ---
   const netRoyal = new THREE.Group();
   netRoyal.visible = false;
-  const royalStaffMat = createToonMaterial(0x5e4a73);
-  const goldMat = createToonMaterial(0xffd166);
-  const royalHandle = makeStylizedMesh(new THREE.CylinderGeometry(0.032, 0.038, 1.32, 8), royalStaffMat, { outline: 0.06 });
-  royalHandle.rotation.x = Math.PI / 2;
-  royalHandle.position.z = 0.49;
-  netRoyal.add(royalHandle);
+  put(netRoyal, lathe([[0.038, -0.66], [0.034, 0], [0.032, 0.66]], 16), 0x6f5490, [0, 0, 0.49], { rot: alongZ, outline: 1 });
+  put(netRoyal, ball, goldMat, [0, 0, -0.2], { scale: 0.12, outline: 1 });
+  for (const z of [-0.12, 0.2, 0.7]) put(netRoyal, lathe([[0.036, -0.03], [0.05, -0.02], [0.05, 0.02], [0.036, 0.03]], 16), goldMat, [0, 0, z], { rot: alongZ, outline: 1 });
+  put(netRoyal, lathe([[0.036, -0.08], [0.062, -0.05], [0.045, 0.02], [0.07, 0.08]], 16), goldMat, [0, 0, 1.13], { rot: alongZ, outline: 1 });
+  put(netRoyal, new THREE.TorusGeometry(0.38, 0.034, 12, 6), goldMat, [0, 0, 1.56], { rot: [Math.PI / 2, 0, Math.PI / 6], outline: 1 });
 
-  // Decorative golden grip pommel & neck ferrule
-  const pommel = makeStylizedMesh(new THREE.OctahedronGeometry(0.065, 0), goldMat, { outline: 0.06, castShadow: false });
-  pommel.position.z = -0.18;
-  const ferrule = makeStylizedMesh(new THREE.CylinderGeometry(0.052, 0.042, 0.14, 6), goldMat, { outline: 0.06, castShadow: false });
-  ferrule.rotation.x = Math.PI / 2;
-  ferrule.position.z = 1.13;
-  netRoyal.add(pommel, ferrule);
-
-  // Crisp 6-sided hexagonal golden hoop
-  const royalHoop = makeStylizedMesh(new THREE.TorusGeometry(0.38, 0.038, 7, 6), goldMat, { outline: 0.05 });
-  royalHoop.rotation.x = Math.PI / 2;
-  royalHoop.rotation.z = Math.PI / 6;
-  royalHoop.position.set(0, 0, 1.54);
-  netRoyal.add(royalHoop);
-
-  // Gleaming 3D Star Charm perched at the front tip + side sparkle gems!
   const royalStarCharm = new THREE.Group();
-  royalStarCharm.position.set(0, 0.03, 1.97);
-  const starA = makeStylizedMesh(new THREE.OctahedronGeometry(0.105, 0), 0xffe670, { outline: 0.06, castShadow: false });
-  const starB = makeStylizedMesh(new THREE.OctahedronGeometry(0.085, 0), 0xfff5b8, { castShadow: false });
-  starB.rotation.set(Math.PI / 4, Math.PI / 4, 0);
-  royalStarCharm.add(starA, starB);
+  royalStarCharm.userData.dynamic = true;
+  royalStarCharm.position.set(0, 0.05, 1.96);
+  const star = plate((s) => {
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 0.062 : 0.14;
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      else s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+  }, 0.05);
+  put(royalStarCharm, star, 0xffe35c, [0, 0, 0], O);
+  put(royalStarCharm, star, 0xfff8cf, [0, 0, 0], { scale: [0.55, 0.55, 1.2], castShadow: false });
   netRoyal.add(royalStarCharm);
-
-  for (const sx of [-0.36, 0.36]) {
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.048, 0),
-      new THREE.MeshBasicMaterial({ color: 0xd8b4ff })
-    );
-    gem.position.set(sx, 0.02, 1.54);
-    netRoyal.add(gem);
-  }
-
-  const royalBag = new THREE.Mesh(
-    new THREE.ConeGeometry(0.35, 0.72, 6, 1, true),
-    new THREE.MeshToonMaterial({ color: 0xf4e8ff, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
-  );
-  royalBag.rotation.x = Math.PI;
-  royalBag.position.set(0, -0.36, 1.54);
-  netRoyal.add(royalBag);
+  for (const s of [-1, 1]) put(netRoyal, new THREE.OctahedronGeometry(0.055, 0), 0xc79bff, [s * 0.34, 0.04, 1.56], O);
+  netRoyal.add(netBag(0.36, 0.72, 0xeadcff, [0, 0, 1.56], [1, 1, 1], 24));
   netPivot.add(netRoyal);
 
-  const netMeshes = {
-    classic: netClassic,
-    forest: netForest,
-    royal: netRoyal,
-  };
+  const netMeshes = { classic: netClassic, forest: netForest, royal: netRoyal };
+
+  // Merge each rigid part, keeping the recolorable outfit materials
+  for (const part of [leftLeg, rightLeg, torso, scarfBackTail, kerchief, backpack, headBase, glassesGroup,
+    hatBucket, hatStraw, hatCap, hatBeanie, ...leftArm.children, rightArm.children[0], royalStarCharm, netClassic, netForest, netRoyal]) {
+    const { visible } = part;
+    part.visible = true;
+    bakeStaticMeshes(part, null, { keepMaterials: true });
+    part.visible = visible;
+  }
 
   // Net Swing Crescent Swoosh VFX
-  const swooshGeo = new THREE.RingGeometry(0.85, 1.55, 20, 1, -Math.PI * 0.42, Math.PI * 0.84);
+  const swooshGeo = new THREE.RingGeometry(0.85, 1.55, 48, 1, -Math.PI * 0.42, Math.PI * 0.84);
   const swooshMat = new THREE.MeshBasicMaterial({
     color: 0xfffdf2,
     transparent: true,
@@ -563,7 +541,7 @@ export function createExplorerCharacter(scene) {
 
   // --- FOOTSTEP DUST PUFF POOL (Messenger-style fluffy puffs when running!) ---
   const dustPuffs = [];
-  const dustGeo = new THREE.IcosahedronGeometry(0.14, 1);
+  const dustGeo = new THREE.SphereGeometry(0.14, 14, 10);
   const dustMatBase = new THREE.MeshBasicMaterial({
     color: 0xf7f2e4,
     transparent: true,

@@ -1,7 +1,9 @@
-import { INSECT_SPECIES } from './insects.js?v=3';
-import { OUTFIT_THEMES, HAT_STYLES, NET_STYLES } from './character.js?v=8';
+import { INSECT_SPECIES } from './insects.js?v=20';
+import { OUTFIT_THEMES, HAT_STYLES, NET_STYLES } from './character.js?v=20';
 
-// Hand-crafted inline SVG specimen icons for Buku Serangga
+const STAR_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 L14.8 8.9 L21.4 9.6 L16.4 14 L17.9 20.6 L12 17.2 L6.1 20.6 L7.6 14 L2.6 9.6 L9.2 8.9 Z" fill="#ffcf33" stroke="#2c2235" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
+
+// Drawn specimen icons: stand-ins until (or unless) the 3D portraits are rendered
 const SPECIES_ICONS = {
   morpho: `<svg viewBox="0 0 48 48"><path d="M24 22 C16 10, 5 11, 7 22 C8 28, 17 28, 22 25 C15 29, 11 36, 17 38 C21 39, 23 32, 24 27 Z" fill="#38a3e8" stroke="#2c2235" stroke-width="2.4"/><path d="M24 22 C32 10, 43 11, 41 22 C40 28, 31 28, 26 25 C33 29, 37 36, 31 38 C27 39, 25 32, 24 27 Z" fill="#63c5ff" stroke="#2c2235" stroke-width="2.4"/><rect x="22" y="15" width="4" height="18" rx="2" fill="#2c2235"/></svg>`,
   ladybug: `<svg viewBox="0 0 48 48"><circle cx="24" cy="14" r="6" fill="#2c2235"/><ellipse cx="24" cy="27" rx="13" ry="14" fill="#e64942" stroke="#2c2235" stroke-width="2.5"/><line x1="24" y1="14" x2="24" y2="41" stroke="#2c2235" stroke-width="2.2"/><circle cx="18" cy="23" r="2.4" fill="#2c2235"/><circle cx="30" cy="23" r="2.4" fill="#2c2235"/><circle cx="17" cy="32" r="2.2" fill="#2c2235"/><circle cx="31" cy="32" r="2.2" fill="#2c2235"/></svg>`,
@@ -24,6 +26,8 @@ export function createUI(callbacks) {
     totalCaughtText: document.getElementById('total-caught'),
     compassChip: document.getElementById('compass-chip'),
     compassText: document.getElementById('compass-text'),
+    starChip: document.getElementById('star-chip'),
+    starText: document.getElementById('star-text'),
     sneakBadge: document.getElementById('sneak-badge'),
     toast: document.getElementById('catch-toast'),
     toastIcon: document.getElementById('toast-icon'),
@@ -72,6 +76,9 @@ export function createUI(callbacks) {
     btnTouchCatch: document.getElementById('btn-touch-catch'),
     btnTouchSneak: document.getElementById('btn-touch-sneak'),
   };
+
+  let portraits = {};
+  const speciesIcon = (id) => (portraits[id] ? `<img src="${portraits[id]}" alt="">` : SPECIES_ICONS[id]);
 
   let toastTimer = null;
   let guideOpen = false;
@@ -401,7 +408,7 @@ export function createUI(callbacks) {
       card.className = `guide-card ${discovered ? 'discovered' : 'locked'} ${isPinned ? 'pinned' : ''}`;
       card.innerHTML = `
         <div class="guide-icon" style="background:${discovered ? sp.badgeBg : '#e7e2d6'}">
-          <div class="${discovered ? '' : 'silhouette'}">${SPECIES_ICONS[sp.id]}</div>
+          <div class="${discovered ? '' : 'silhouette'}">${speciesIcon(sp.id)}</div>
         </div>
         <div class="guide-info">
           <div class="guide-header">
@@ -498,7 +505,7 @@ export function createUI(callbacks) {
 
     showCatchToast(species, isNew) {
       clearTimeout(toastTimer);
-      el.toastIcon.innerHTML = SPECIES_ICONS[species.id];
+      el.toastIcon.innerHTML = speciesIcon(species.id);
       el.toastIcon.style.background = species.badgeBg;
       el.toastTitle.textContent = species.name;
       el.toastSub.textContent = `${species.latin} · ${species.rarity}`;
@@ -514,7 +521,7 @@ export function createUI(callbacks) {
 
     showStartledHint(species) {
       clearTimeout(toastTimer);
-      el.toastIcon.innerHTML = SPECIES_ICONS[species.id];
+      el.toastIcon.innerHTML = speciesIcon(species.id);
       el.toastIcon.style.background = '#ffe3e3';
       el.toastTitle.textContent = `${species.name} kabur`;
       el.toastSub.textContent = 'Berjalan pelan (Shift / geser pelan) agar tidak kaget.';
@@ -526,6 +533,35 @@ export function createUI(callbacks) {
         el.toast.classList.remove('show');
         setTimeout(() => el.toast.classList.add('hidden'), 260);
       }, 2600);
+    },
+
+    setPortraits(images) {
+      portraits = images;
+    },
+
+    // Hidden stars found in the area Shaheen is exploring (null hides it)
+    updateStarChip(status) {
+      if (!el.starChip) return;
+      el.starChip.classList.toggle('hidden', !status);
+      if (!status) return;
+      const text = `${status.count} / ${status.total}`;
+      if (el.starText.textContent !== text) el.starText.textContent = text;
+    },
+
+    showStarToast(tag, title, sub) {
+      clearTimeout(toastTimer);
+      el.toastIcon.innerHTML = STAR_ICON;
+      el.toastIcon.style.background = '#fff0bd';
+      el.toastTitle.textContent = title;
+      el.toastSub.textContent = sub;
+      el.toastTag.textContent = tag;
+      el.toastTag.className = 'toast-tag new';
+      el.toast.classList.remove('hidden');
+      el.toast.classList.add('show');
+      toastTimer = setTimeout(() => {
+        el.toast.classList.remove('show');
+        setTimeout(() => el.toast.classList.add('hidden'), 260);
+      }, 3000);
     },
 
     // Non-blocking automatic proximity villager greeting!

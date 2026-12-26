@@ -4,10 +4,9 @@ import {
   latLonToDir,
   sphericalAngle,
   orientObjectOnSphere,
-  makeStylizedMesh,
-  createToonMaterial,
   clamp,
-} from './utils.js?v=3';
+} from './utils.js?v=20';
+import { buildInsectBody } from './insectModels.js?v=20';
 import {
   PLANET_RADIUS,
   WATER_RADIUS,
@@ -15,7 +14,8 @@ import {
   STREAM_SAMPLES,
   getTerrainRadius,
   getBiomeInfo,
-} from './planet.js?v=3';
+} from './planet.js?v=20';
+import { DENSE_AREAS } from './denseAreas.js?v=20';
 
 // All 8 collectible insect species across Desa Rimba, Padang Bunga, Kolam Tenang, Hutan Rindang & Puncak Kincir
 export const INSECT_SPECIES = [
@@ -110,8 +110,8 @@ export const INSECT_SPECIES = [
     latin: 'Oryctes silvanus',
     rarity: 'Langka',
     rarityKey: 'rare',
-    habitat: 'Hutan Rindang (Dekat Pohon & Kayu)',
-    biomeId: 'forest',
+    habitat: 'Pedalaman Hutan Purba',
+    biomeId: 'purba',
     color: '#7a4b32',
     badgeBg: '#f0dfd2',
     behavior: 'perch',
@@ -127,8 +127,8 @@ export const INSECT_SPECIES = [
     latin: 'Hymenopus corolla',
     rarity: 'Langka',
     rarityKey: 'rare',
-    habitat: 'Padang Bunga & Celah Hutan',
-    biomeId: 'meadow_forest',
+    habitat: 'Gang Dalam Kampung Seribu Gang',
+    biomeId: 'kampung',
     color: '#f28eb2',
     badgeBg: '#ffe2ee',
     behavior: 'perch',
@@ -160,21 +160,21 @@ export const INSECT_SPECIES = [
 // Create cute floating "?" or "!" canvas sprite texture for skittishness feedback
 function createAlertTexture(symbol, bgColor, textColor) {
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = 256;
+  c.height = 256;
   const ctx = c.getContext('2d');
   ctx.fillStyle = bgColor;
   ctx.beginPath();
-  ctx.arc(32, 32, 26, 0, Math.PI * 2);
+  ctx.arc(128, 128, 104, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 16;
   ctx.strokeStyle = '#2c2235';
   ctx.stroke();
   ctx.fillStyle = textColor;
-  ctx.font = 'bold 34px sans-serif';
+  ctx.font = 'bold 150px Fredoka, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(symbol, 32, 34);
+  ctx.fillText(symbol, 128, 138);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -190,7 +190,7 @@ function buildInsectModel(speciesId) {
 
   // Soft readability glow/ring underneath or around tiny bugs so players can spot them joyfully
   const sparkleHalo = new THREE.Mesh(
-    new THREE.RingGeometry(0.24, 0.34, 14),
+    new THREE.RingGeometry(0.3, 0.345, 48),
     new THREE.MeshBasicMaterial({
       color: 0xfff8cc,
       transparent: true,
@@ -204,202 +204,9 @@ function buildInsectModel(speciesId) {
   root.add(sparkleHalo);
   animParts.halo = sparkleHalo;
 
-  const bodyGroup = new THREE.Group();
+  const bodyGroup = buildInsectBody(speciesId, animParts);
   root.add(bodyGroup);
   animParts.body = bodyGroup;
-
-  if (speciesId === 'morpho' || speciesId === 'luna_moth') {
-    const isLuna = speciesId === 'luna_moth';
-    const bodyCol = isLuna ? 0xfff5d6 : 0x2c2438;
-    const wingCol1 = isLuna ? 0xffd25a : 0x38a3e8;
-    const wingCol2 = isLuna ? 0x7ef2d4 : 0x74d3ff;
-
-    const thorax = makeStylizedMesh(new THREE.CapsuleGeometry(0.06, 0.24, 4, 8), bodyCol, { outline: 0.08 });
-    thorax.rotation.x = Math.PI / 2;
-    bodyGroup.add(thorax);
-
-    for (const side of [-1, 1]) {
-      const wingPivot = new THREE.Group();
-      wingPivot.position.set(side * 0.05, 0.02, 0);
-
-      const upperWing = makeStylizedMesh(
-        new THREE.BoxGeometry(isLuna ? 0.56 : 0.44, 0.03, isLuna ? 0.34 : 0.28),
-        wingCol1,
-        { outline: 0.05 }
-      );
-      upperWing.position.set(side * (isLuna ? 0.28 : 0.22), 0, 0.06);
-      wingPivot.add(upperWing);
-
-      const lowerWing = makeStylizedMesh(
-        new THREE.BoxGeometry(isLuna ? 0.36 : 0.28, 0.028, isLuna ? 0.34 : 0.22),
-        wingCol2,
-        { outline: 0.05 }
-      );
-      lowerWing.position.set(side * 0.18, -0.01, -0.16);
-      wingPivot.add(lowerWing);
-
-      if (isLuna) {
-        // Elegant trailing golden moth tails
-        const tail = makeStylizedMesh(new THREE.BoxGeometry(0.07, 0.025, 0.34), 0xffe680, { castShadow: false });
-        tail.position.set(side * 0.20, -0.01, -0.42);
-        wingPivot.add(tail);
-      }
-
-      bodyGroup.add(wingPivot);
-      if (side < 0) animParts.wingsL.push(wingPivot);
-      else animParts.wingsR.push(wingPivot);
-    }
-
-    if (isLuna) {
-      const aura = new THREE.Mesh(
-        new THREE.SphereGeometry(0.45, 10, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffe87a, transparent: true, opacity: 0.22, depthWrite: false })
-      );
-      bodyGroup.add(aura);
-      animParts.glow = aura;
-    }
-  } else if (speciesId === 'ladybug') {
-    const shell = makeStylizedMesh(
-      new THREE.SphereGeometry(0.24, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
-      0xe64942,
-      { outline: 0.07 }
-    );
-    shell.scale.set(0.95, 0.85, 1.12);
-    bodyGroup.add(shell);
-
-    const head = makeStylizedMesh(new THREE.SphereGeometry(0.11, 8, 8), 0x26212e, { outline: 0.08 });
-    head.position.set(0, 0.05, 0.23);
-    bodyGroup.add(head);
-
-    const spotMat = new THREE.MeshBasicMaterial({ color: 0x26212e });
-    const spots = [
-      [-0.10, 0.16, 0.07],
-      [0.10, 0.16, 0.07],
-      [-0.13, 0.12, -0.10],
-      [0.13, 0.12, -0.10],
-      [0, 0.19, -0.03],
-    ];
-    for (const [x, y, z] of spots) {
-      const sp = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), spotMat);
-      sp.position.set(x, y, z);
-      bodyGroup.add(sp);
-    }
-  } else if (speciesId === 'dragonfly') {
-    const tail = makeStylizedMesh(new THREE.CylinderGeometry(0.035, 0.055, 0.68, 7), 0x2ec4b6, { outline: 0.08 });
-    tail.rotation.x = Math.PI / 2;
-    tail.position.z = -0.18;
-    bodyGroup.add(tail);
-
-    const head = makeStylizedMesh(new THREE.SphereGeometry(0.11, 8, 8), 0x3ae0d0, { outline: 0.07 });
-    head.position.z = 0.22;
-    bodyGroup.add(head);
-
-    const wingMat = new THREE.MeshBasicMaterial({
-      color: 0xdffcff,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-    });
-    for (const side of [-1, 1]) {
-      for (const zOff of [0.06, -0.08]) {
-        const pivot = new THREE.Group();
-        pivot.position.set(side * 0.05, 0.05, zOff);
-        const w = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.02, 0.12), wingMat);
-        w.position.x = side * 0.28;
-        pivot.add(w);
-        bodyGroup.add(pivot);
-        if (side < 0) animParts.wingsL.push(pivot);
-        else animParts.wingsR.push(pivot);
-      }
-    }
-  } else if (speciesId === 'grasshopper') {
-    const torso = makeStylizedMesh(new THREE.CapsuleGeometry(0.09, 0.36, 4, 8), 0x6ac458, { outline: 0.07 });
-    torso.rotation.x = Math.PI / 2 - 0.15;
-    torso.position.y = 0.08;
-    bodyGroup.add(torso);
-
-    const head = makeStylizedMesh(new THREE.SphereGeometry(0.11, 8, 8), 0x7fd667, { outline: 0.07 });
-    head.position.set(0, 0.14, 0.24);
-    bodyGroup.add(head);
-
-    // Big springy back legs!
-    for (const side of [-1, 1]) {
-      const thigh = makeStylizedMesh(new THREE.BoxGeometry(0.05, 0.26, 0.07), 0x56a846, { outline: 0.08 });
-      thigh.position.set(side * 0.12, 0.16, -0.08);
-      thigh.rotation.x = -0.65;
-      bodyGroup.add(thigh);
-    }
-  } else if (speciesId === 'firefly') {
-    const body = makeStylizedMesh(new THREE.CapsuleGeometry(0.07, 0.16, 4, 8), 0x3b3347, { outline: 0.08 });
-    body.rotation.x = Math.PI / 2;
-    bodyGroup.add(body);
-
-    // Bright glowing lantern abdomen!
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.12, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xfff07c })
-    );
-    bulb.position.set(0, -0.02, -0.15);
-    bodyGroup.add(bulb);
-
-    const halo = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffe45e, transparent: true, opacity: 0.34, depthWrite: false })
-    );
-    halo.position.copy(bulb.position);
-    bodyGroup.add(halo);
-    animParts.glow = halo;
-
-    const wingMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6, transparent: true, opacity: 0.72 });
-    for (const side of [-1, 1]) {
-      const p = new THREE.Group();
-      p.position.set(side * 0.05, 0.06, 0.02);
-      const w = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.02, 0.11), wingMat);
-      w.position.x = side * 0.13;
-      p.add(w);
-      bodyGroup.add(p);
-      if (side < 0) animParts.wingsL.push(p);
-      else animParts.wingsR.push(p);
-    }
-  } else if (speciesId === 'rhino_beetle') {
-    const shell = makeStylizedMesh(new THREE.CapsuleGeometry(0.18, 0.24, 5, 10), 0x6b3e26, { outline: 0.07 });
-    shell.rotation.x = Math.PI / 2;
-    shell.scale.set(1.05, 1, 0.85);
-    bodyGroup.add(shell);
-
-    const head = makeStylizedMesh(new THREE.SphereGeometry(0.14, 8, 8), 0x4d2a18, { outline: 0.07 });
-    head.position.set(0, -0.02, 0.24);
-    bodyGroup.add(head);
-
-    // Iconic curved rhinoceros horn!
-    const horn = makeStylizedMesh(new THREE.ConeGeometry(0.055, 0.32, 6), 0x3b1f12, { outline: 0.08 });
-    horn.position.set(0, 0.14, 0.36);
-    horn.rotation.x = 0.62;
-    bodyGroup.add(horn);
-  } else if (speciesId === 'orchid_mantis') {
-    const abdomen = makeStylizedMesh(new THREE.SphereGeometry(0.15, 8, 8), 0xffb3cc, { outline: 0.07 });
-    abdomen.scale.set(1.15, 0.72, 1.35);
-    abdomen.position.set(0, 0.05, -0.14);
-    bodyGroup.add(abdomen);
-
-    const thorax = makeStylizedMesh(new THREE.CylinderGeometry(0.045, 0.06, 0.32, 7), 0xfff0f5, { outline: 0.07 });
-    thorax.position.set(0, 0.20, 0.06);
-    thorax.rotation.x = 0.42;
-    bodyGroup.add(thorax);
-
-    const head = makeStylizedMesh(new THREE.ConeGeometry(0.10, 0.14, 3), 0xffc4d8, { outline: 0.07 });
-    head.position.set(0, 0.35, 0.15);
-    head.rotation.x = Math.PI;
-    bodyGroup.add(head);
-
-    // Petal-like pink forelegs
-    for (const side of [-1, 1]) {
-      const petal = makeStylizedMesh(new THREE.BoxGeometry(0.14, 0.18, 0.05), 0xf57da8, { outline: 0.07 });
-      petal.position.set(side * 0.15, 0.14, 0.14);
-      petal.rotation.z = side * 0.45;
-      bodyGroup.add(petal);
-    }
-  }
 
   // Alert sprite ("?" or "!") hovering above the insect when player gets too loud
   const alertSprite = new THREE.Sprite(
@@ -414,7 +221,14 @@ function buildInsectModel(speciesId) {
 }
 
 // Pick a valid spawn unit direction on the sphere matching the species's preferred habitat
-function pickHabitatDir(species, rng, propsData) {
+function pickHabitatDir(species, rng) {
+  // The two rarest crawlers live only deep among the lanes of the kampung and the old forest
+  const area = DENSE_AREAS.find((a) => a.id === species.biomeId);
+  if (area) {
+    const spots = area.nodes.filter((n) => n.depth >= 1 && n.depth <= 3 && !n.entry);
+    const spot = spots[Math.floor(rng() * spots.length)];
+    return area.toDir(spot.x + (rng() - 0.5) * 0.8, spot.z + (rng() - 0.5) * 0.8);
+  }
   for (let tries = 0; tries < 180; tries++) {
     let dir;
     if (species.biomeId === 'town') {
@@ -453,23 +267,6 @@ function pickHabitatDir(species, rng, propsData) {
       dir = base.clone().add(offset).normalize();
       const b = getBiomeInfo(dir);
       if (!b.isWater) return dir;
-    } else if (species.biomeId === 'forest') {
-      // Near fallen logs or deep forest trees!
-      if (propsData && propsData.logDirs.length > 0 && rng() < 0.55) {
-        const logDir = propsData.logDirs[Math.floor(rng() * propsData.logDirs.length)];
-        const offset = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).multiplyScalar(0.08);
-        return logDir.clone().add(offset).normalize();
-      }
-      const u = rng() * 2 - 1;
-      dir = latLonToDir(Math.asin(u), rng() * Math.PI * 2);
-      const b = getBiomeInfo(dir);
-      if (!b.isWater && b.forestW > 0.6) return dir;
-    } else if (species.biomeId === 'meadow_forest') {
-      const base = rng() < 0.6 ? LANDMARKS.meadowCenter : LANDMARKS.forestGlade;
-      const offset = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).multiplyScalar(0.75);
-      dir = base.clone().add(offset).normalize();
-      const b = getBiomeInfo(dir);
-      if (!b.isWater && b.pondW < 0.25) return dir;
     } else {
       // forest_edge
       const u = rng() * 2 - 1;
@@ -481,7 +278,19 @@ function pickHabitatDir(species, rng, propsData) {
   return latLonToDir(0.5, 0.8);
 }
 
-export function createInsectSystem(scene, propsData) {
+export function createStarShape(outer, inner) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outer : inner;
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  shape.closePath();
+  return shape;
+}
+
+export function createInsectSystem(scene, obstacles = []) {
   const group = new THREE.Group();
   group.name = 'InsectsGroup';
   scene.add(group);
@@ -491,7 +300,7 @@ export function createInsectSystem(scene, propsData) {
 
   // Catch Sparkle Burst particle pool
   const burstParticles = [];
-  const starGeo = new THREE.OctahedronGeometry(0.12, 0);
+  const starGeo = new THREE.ExtrudeGeometry(createStarShape(0.13, 0.055), { depth: 0.03, bevelEnabled: false });
   for (let i = 0; i < 36; i++) {
     const mat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 1 });
     const m = new THREE.Mesh(starGeo, mat);
@@ -521,8 +330,21 @@ export function createInsectSystem(scene, propsData) {
     }
   }
 
+  // Slide a direction out of any house, trunk or rock so no bug ever hides inside a prop
+  const _away = new THREE.Vector3();
+  function pushOutOfObstacles(dir, margin) {
+    for (const ob of obstacles) {
+      const minAngle = (ob.radius + margin) / PLANET_RADIUS;
+      if (dir.dot(ob.dir) <= Math.cos(minAngle)) continue;
+      _away.copy(dir).addScaledVector(ob.dir, -dir.dot(ob.dir));
+      if (_away.lengthSq() < 1e-10) _away.set(ob.dir.y, -ob.dir.x, 0);
+      _away.normalize();
+      dir.copy(ob.dir).multiplyScalar(Math.cos(minAngle)).addScaledVector(_away, Math.sin(minAngle));
+    }
+  }
+
   function resetInsect(ins, isInitial = false) {
-    const homeDir = pickHabitatDir(ins.species, rng, propsData);
+    const homeDir = pickHabitatDir(ins.species, rng);
     // For the very first butterfly & ladybug, place one invitingly close to town plaza!
     if (isInitial && ins.species.id === 'morpho' && ins.slot === 0) {
       homeDir.copy(latLonToDir(1.29, -0.58));
@@ -530,6 +352,7 @@ export function createInsectSystem(scene, propsData) {
       homeDir.copy(latLonToDir(1.33, 0.74));
     }
 
+    pushOutOfObstacles(homeDir, 0.6);
     ins.homeDir.copy(homeDir);
     ins.dir.copy(homeDir);
     ins.facing.set(rng() - 0.5, rng() - 0.5, rng() - 0.5);
@@ -573,6 +396,7 @@ export function createInsectSystem(scene, propsData) {
     }
   }
 
+  const VIEW_RANGE = 30;
   const _tmpTangent = new THREE.Vector3();
   const _toHome = new THREE.Vector3();
 
@@ -759,6 +583,7 @@ export function createInsectSystem(scene, propsData) {
         if (moveSpeed > 0.001) {
           _tmpTangent.copy(ins.facing).addScaledVector(ins.dir, -ins.facing.dot(ins.dir)).normalize();
           ins.dir.addScaledVector(_tmpTangent, (moveSpeed * dt) / PLANET_RADIUS).normalize();
+          pushOutOfObstacles(ins.dir, 0.45);
           ins.facing.addScaledVector(ins.dir, -ins.facing.dot(ins.dir)).normalize();
         }
 
@@ -766,6 +591,8 @@ export function createInsectSystem(scene, propsData) {
           ? Math.max(getTerrainRadius(ins.dir), WATER_RADIUS)
           : getTerrainRadius(ins.dir);
         ins.worldPos.copy(ins.dir).multiplyScalar(baseR + sp.altitude + extraAlt);
+        // Beyond the planet's horizon a bug can't be seen: skip drawing it
+        ins.model.root.visible = distToPlayer < VIEW_RANGE;
         ins.model.root.position.copy(ins.worldPos);
         orientObjectOnSphere(ins.model.root, ins.dir, ins.facing);
 
@@ -775,9 +602,9 @@ export function createInsectSystem(scene, propsData) {
         for (const w of parts.wingsR) w.rotation.z = -flap;
 
         if (parts.glow) {
-          const pulse = 0.22 + (Math.sin(elapsed * 4.5 + ins.phase) * 0.5 + 0.5) * 0.32;
+          const pulse = 0.34 + (Math.sin(elapsed * 4.5 + ins.phase) * 0.5 + 0.5) * 0.32;
           parts.glow.material.opacity = pulse;
-          parts.glow.scale.setScalar(0.85 + pulse * 0.7);
+          parts.glow.scale.setScalar((0.85 + pulse * 0.7) * parts.glowSize);
         }
 
         // Subtle readability ring pulse when player is nearby
