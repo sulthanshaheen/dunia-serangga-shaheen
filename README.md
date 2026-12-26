@@ -24,7 +24,7 @@ python3 -m http.server 8123
 Lalu buka `http://localhost:8123` di browser.
 
 ## Deploy
-Setiap push ke `main` di-deploy ke Cloudflare Pages oleh `.github/workflows/deploy.yml`. Workflow ini membutuhkan dua secret repo: `CLOUDFLARE_API_TOKEN` (izin *Cloudflare Pages: Edit*) dan `CLOUDFLARE_ACCOUNT_ID`.
+Repo ini terhubung ke Cloudflare Pages. Setiap push ke `main` otomatis memperbarui situs. Build hanya menyalin `index.html`, `styles.css`, `src`, dan `assets` ke `dist`.
 
 ## Struktur Project
 - `index.html` — Halaman utama, HUD, Buku Serangga, dan panel Pengaturan & Gaya
